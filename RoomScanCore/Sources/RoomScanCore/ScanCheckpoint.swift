@@ -78,6 +78,21 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
     }
 }
 
+/// A note taken while the scan was still running. The photo, when present, is a file in the checkpoint folder.
+public struct ScanCheckpointNote: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var text: String
+    public var columns: [Double]
+    public var photo: String?
+
+    public init(id: UUID, text: String, columns: [Double], photo: String? = nil) {
+        self.id = id
+        self.text = text
+        self.columns = columns
+        self.photo = photo
+    }
+}
+
 /// A scan that is still on disk because it had not been saved or discarded.
 /// CapturedRoom JSON and the ARWorldMap are sibling files. This manifest is written last.
 public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
@@ -100,6 +115,7 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
     public var worldMap: String?
     public var relocalized: Bool
     public var roomNameDraft: String?
+    public var notes: [ScanCheckpointNote]
 
     public init(
         id: UUID,
@@ -113,7 +129,8 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
         sections: [ScanCheckpointSection] = [],
         worldMap: String? = nil,
         relocalized: Bool = false,
-        roomNameDraft: String? = nil
+        roomNameDraft: String? = nil,
+        notes: [ScanCheckpointNote] = []
     ) {
         format = Self.formatIdentifier
         version = Self.currentVersion
@@ -129,6 +146,7 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
         self.worldMap = worldMap
         self.relocalized = relocalized
         self.roomNameDraft = roomNameDraft
+        self.notes = notes
     }
 
     public var hasCapturedRoom: Bool {
@@ -139,7 +157,7 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
     public var needsRecovery: Bool {
         switch phase {
         case .scanning, .interrupted:
-            return hasCapturedRoom || worldMap != nil
+            return hasCapturedRoom || worldMap != nil || !notes.isEmpty
         case .saved, .discarded:
             return false
         }
@@ -162,7 +180,7 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case format, version, id, homeId, mode, phase, startedAt, updatedAt, floor
-        case replacingRoomId, sections, worldMap, relocalized, roomNameDraft
+        case replacingRoomId, sections, worldMap, relocalized, roomNameDraft, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -181,6 +199,7 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
         worldMap = try container.decodeIfPresent(String.self, forKey: .worldMap)
         relocalized = try container.decodeIfPresent(Bool.self, forKey: .relocalized) ?? false
         roomNameDraft = try container.decodeIfPresent(String.self, forKey: .roomNameDraft)
+        notes = try container.decodeIfPresent([ScanCheckpointNote].self, forKey: .notes) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -199,6 +218,9 @@ public struct ScanCheckpoint: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(worldMap, forKey: .worldMap)
         try container.encode(relocalized, forKey: .relocalized)
         try container.encodeIfPresent(roomNameDraft, forKey: .roomNameDraft)
+        if !notes.isEmpty {
+            try container.encode(notes, forKey: .notes)
+        }
     }
 }
 
@@ -233,7 +255,7 @@ public struct ScanRecoveryOffer: Equatable, Sendable, Identifiable {
     public var id: UUID { checkpoint.id }
 
     public var canResume: Bool {
-        homeName != nil && (checkpoint.worldMap != nil || checkpoint.hasCapturedRoom)
+        homeName != nil && (checkpoint.worldMap != nil || checkpoint.hasCapturedRoom || !checkpoint.notes.isEmpty)
     }
 
     public var canSave: Bool {
@@ -270,15 +292,21 @@ public enum ScanRecovery {
             return "A scan was interrupted, and that home is no longer on this iPhone."
         }
         let count = checkpoint.sections.count
+        let noteCount = checkpoint.notes.count
         let rooms: String
-        if count == 0 {
+        if count == 0 && noteCount == 0 {
             rooms = "The place lock is saved."
+        } else if count == 0 {
+            rooms = noteCount == 1 ? "One note is on this iPhone." : "\(noteCount) notes are on this iPhone."
         } else if count == 1 {
             rooms = "One room snapshot is on this iPhone."
         } else {
             rooms = "\(count) room snapshots are on this iPhone."
         }
-        return "A scan of \(homeName) was still open. \(rooms)"
+        let notes = count > 0 && noteCount > 0
+            ? (noteCount == 1 ? " One note is saved with it." : " \(noteCount) notes are saved with it.")
+            : ""
+        return "A scan of \(homeName) was still open. \(rooms)\(notes)"
     }
 }
 

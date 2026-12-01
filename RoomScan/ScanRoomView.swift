@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import RoomScanCore
 
 struct ScanRoomView: View {
@@ -104,6 +105,16 @@ struct ScanRoomView: View {
                         .foregroundStyle(.white)
                         .padding(.bottom, 8)
                 }
+                if !session.notes.isEmpty && !session.phaseIsProcessing {
+                    Text("\(session.notes.count) note\(session.notes.count == 1 ? "" : "s") will be placed when you save.")
+                        .font(.caption)
+                        .foregroundStyle(.white)
+                        .padding(.bottom, 6)
+                }
+            }
+            if let draft = session.draftNote {
+                scanNoteCard(draft)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             if case .failed(let message) = session.phase {
                 failure(message)
@@ -179,6 +190,8 @@ struct ScanRoomView: View {
                 Button("Scan and align later") { session.skipRelocalization() }
                     .buttonStyle(.borderedProminent)
             } else if session.phase == .scanning {
+                Button("Add note") { session.captureNoteDraft() }
+                    .buttonStyle(.bordered)
                 Button("Capture frame") { session.captureFrame(manual: true) }
                     .buttonStyle(.bordered)
                 if session.showsNextRoom {
@@ -278,16 +291,24 @@ struct ScanRoomView: View {
     }
 
     private var footer: String {
+        var parts: [String] = []
         if session.relocalized {
-            return "This scan locked onto the saved map, so the new room keeps that place."
-        }
-        if session.relocalizationFailed {
-            return "The saved map did not lock. You can line the room up with the doorway after saving."
+            parts.append("This scan locked onto the saved map, so the new room keeps that place.")
+        } else if session.relocalizationFailed {
+            parts.append("The saved map did not lock. You can line the room up with the doorway after saving.")
         }
         if session.frames.isEmpty {
-            return "The model stays on this iPhone, with the floor plan and a USDZ file."
+            if parts.isEmpty {
+                parts.append("The model stays on this iPhone, with the floor plan and a USDZ file.")
+            }
+        } else {
+            parts.append("\(session.frames.count) camera frames will be matched to walls when you save.")
         }
-        return "\(session.frames.count) camera frames will be matched to walls when you save."
+        if !session.notes.isEmpty {
+            let count = session.notes.count
+            parts.append("\(count) note\(count == 1 ? "" : "s") will be pinned at the camera position.")
+        }
+        return parts.joined(separator: " ")
     }
 
     private var namesAreFilled: Bool {
@@ -318,6 +339,37 @@ struct ScanRoomView: View {
                 }
             }
         }
+    }
+
+    private func scanNoteCard(_ draft: ScanHeldNote) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Note at this spot")
+                .font(.headline)
+            if let jpeg = draft.jpeg, let image = UIImage(data: jpeg) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            TextField("What is here?", text: Binding(
+                get: { session.draftNote?.text ?? "" },
+                set: { session.updateDraftText($0) }
+            ), axis: .vertical)
+            .lineLimit(2...4)
+            .textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Cancel") { session.discardDraftNote() }
+                    .buttonStyle(.bordered)
+                Spacer()
+                Button("Save note") { session.commitDraftNote() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(16)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 24)
     }
 
     private var saveAlert: Binding<Bool> {
@@ -351,6 +403,7 @@ struct ScanRoomView: View {
                     replacingRoomID: launch.replacingRoomID,
                     worldMap: map,
                     frames: session.frames,
+                    notes: session.notes,
                     store: store
                 )
                 session.markSaved()
@@ -439,6 +492,7 @@ struct ScanRoomView: View {
                     replacingRoomID: launch.replacingRoomID,
                     worldMap: map,
                     frames: pending.frames,
+                    notes: session.notes,
                     store: store
                 )
                 session.markSaved()

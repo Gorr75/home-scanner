@@ -54,6 +54,8 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
     @Published private(set) var trackingGuidance = "Point at a wall or doorway you scanned before."
     @Published private(set) var guardMessage: String?
     @Published private(set) var frames: [ScanHeldFrame] = []
+    @Published private(set) var notes: [ScanHeldNote] = []
+    @Published var draftNote: ScanHeldNote?
     @Published var autoTexture = true
     @Published var captureNote: String?
     @Published private(set) var generation = 0
@@ -117,6 +119,10 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
         checkpoint.sections
     }
 
+    var notePayloads: [(id: UUID, text: String, columns: [Double], jpeg: Data?)] {
+        notes.map { (id: $0.id, text: $0.text, columns: $0.columns, jpeg: $0.jpeg) }
+    }
+
     override init() {
         super.init()
     }
@@ -153,6 +159,7 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
                 resumeMap = try? checkpoints.data(existing.id, relative: relative)
             }
             spaceId = UUID()
+            notes = restoredNotes(in: existing, checkpoints: checkpoints)
         case .room:
             mode = homeMap == nil ? .singleRoom : .extendHome
             checkpoint = makeCheckpoint(homeID: launch.homeID, mode: mode, floor: launch.floor, replacing: launch.replacingRoomID)
@@ -339,6 +346,43 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
         }
         arSession?.pause()
         try? checkpoints?.discard(checkpoint.id)
+    }
+
+    func captureNoteDraft() {
+        guard phase == .scanning, !didStop, let frame = captureView?.captureSession.arSession.currentFrame else {
+            publish { self.captureNote = "The camera was not ready. Keep the phone moving and try again." }
+            return
+        }
+        let pose = ScanFrameImage.pose(from: frame)
+        let jpeg = ScanFrameImage.jpeg(from: frame.capturedImage)
+        publish {
+            self.draftNote = ScanHeldNote(id: UUID(), text: "", columns: pose.columns, jpeg: jpeg)
+            self.captureNote = nil
+        }
+    }
+
+    func updateDraftText(_ text: String) {
+        guard var draft = draftNote else { return }
+        draft.text = text
+        draftNote = draft
+    }
+
+    func discardDraftNote() {
+        draftNote = nil
+    }
+
+    func commitDraftNote() {
+        guard var draft = draftNote else { return }
+        let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || draft.jpeg != nil else {
+            captureNote = "Add a few words or keep the snapshot."
+            return
+        }
+        draft.text = trimmed
+        notes.append(draft)
+        draftNote = nil
+        captureNote = "Saved a note. It is placed in the room when you save."
+        persist(draft)
     }
 
     func captureFrame(manual: Bool) {
@@ -558,6 +602,27 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
         generation += 1
         phase = .scanning
         camera = .capturing
+    }
+
+    private func persist(_ note: ScanHeldNote) {
+        var stored = ScanCheckpointNote(id: note.id, text: note.text, columns: note.columns)
+        if let jpeg = note.jpeg {
+            let relative = "notes/\(note.id.uuidString).jpg"
+            try? checkpoints?.writePayload(checkpoint.id, relative: relative, data: jpeg)
+            stored.photo = relative
+        }
+        checkpoint.notes.removeAll { $0.id == note.id }
+        checkpoint.notes.append(stored)
+        writeCheckpoint(markInterrupted: false)
+    }
+
+    private func restoredNotes(in checkpoint: ScanCheckpoint, checkpoints: ScanCheckpointStore) -> [ScanHeldNote] {
+        checkpoint.notes.map { note in
+            let jpeg = note.photo.flatMap { relative in
+                try? checkpoints.data(checkpoint.id, relative: relative)
+            }
+            return ScanHeldNote(id: note.id, text: note.text, columns: note.columns, jpeg: jpeg)
+        }
     }
 
     private func writeCheckpoint(markInterrupted: Bool) {

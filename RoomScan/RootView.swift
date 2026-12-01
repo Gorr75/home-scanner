@@ -6,6 +6,7 @@ enum AppRoute: Hashable {
     case room(home: UUID, room: UUID)
     case model(UUID)
     case plan(UUID)
+    case inventory(home: UUID, room: UUID?)
 }
 
 struct RootView: View {
@@ -112,12 +113,14 @@ struct RootView: View {
             do {
                 let pieces = try ScanCommit.load(checkpoint: offer.checkpoint, from: store.checkpoints)
                 let map = ScanCommit.worldMap(for: offer.checkpoint, from: store.checkpoints)
+                let notes = ScanCommit.notes(for: offer.checkpoint, from: store.checkpoints)
                 let result = try await ScanCommit.save(
                     pieces: pieces,
                     homeID: offer.checkpoint.homeId,
                     replacingRoomID: offer.checkpoint.replacingRoomId,
                     worldMap: map,
                     frames: [],
+                    notes: notes,
                     store: store
                 )
                 try store.discardCheckpoint(id: offer.checkpoint.id)
@@ -161,6 +164,8 @@ extension View {
                 HomeViewer(homeID: id, showsPlan: false)
             case .plan(let id):
                 HomeViewer(homeID: id, showsPlan: true)
+            case .inventory(let home, let room):
+                InventoryListView(homeID: home, roomID: room)
             }
         }
     }

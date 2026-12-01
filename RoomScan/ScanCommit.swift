@@ -60,6 +60,73 @@ enum ScanCommit {
         return try? store.data(checkpoint.id, relative: relative)
     }
 
+    static func notes(for checkpoint: ScanCheckpoint, from store: ScanCheckpointStore) -> [ScanHeldNote] {
+        checkpoint.notes.map { note in
+            let jpeg = note.photo.flatMap { relative in
+                try? store.data(checkpoint.id, relative: relative)
+            }
+            return ScanHeldNote(id: note.id, text: note.text, columns: note.columns, jpeg: jpeg)
+        }
+    }
+
+    @MainActor
+    private static func install(
+        notes: [ScanHeldNote],
+        pieces: [(piece: ScanPiece, room: Room)],
+        replacingRoomID: UUID?,
+        homeID: UUID,
+        store: HomeStore
+    ) throws {
+        guard !notes.isEmpty else { return }
+        if let replacingRoomID, let plan = pieces.last?.room.floorPlan {
+            try store.installScanNotes(payloads(notes), plan: plan, homeId: homeID, roomId: replacingRoomID)
+            return
+        }
+        if pieces.count <= 1, let only = pieces.first {
+            try store.installScanNotes(payloads(notes), plan: only.room.floorPlan, homeId: homeID, roomId: only.room.id)
+            return
+        }
+        var buckets: [UUID: [ScanHeldNote]] = [:]
+        var loose: [ScanHeldNote] = []
+        for note in notes {
+            var best: (id: UUID, distance: Double)?
+            let origin = note.columns.count == 16
+                ? Vec3(x: note.columns[12], y: note.columns[13], z: note.columns[14])
+                : nil
+            for pair in pieces {
+                guard let point = ScanNotePlacement.surfacePosition(columns: note.columns, plan: pair.room.floorPlan) else {
+                    continue
+                }
+                let distance = origin.map { (point - $0).length } ?? 0
+                if best == nil || distance < best!.distance {
+                    best = (pair.room.id, distance)
+                }
+            }
+            if let best {
+                buckets[best.id, default: []].append(note)
+            } else {
+                loose.append(note)
+            }
+        }
+        if let last = pieces.last {
+            buckets[last.room.id, default: []].append(contentsOf: loose)
+        }
+        for pair in pieces {
+            try store.installScanNotes(
+                payloads(buckets[pair.room.id] ?? []),
+                plan: pair.room.floorPlan,
+                homeId: homeID,
+                roomId: pair.room.id
+            )
+        }
+    }
+
+    private static func payloads(
+        _ notes: [ScanHeldNote]
+    ) -> [(id: UUID, text: String, columns: [Double], jpeg: Data?)] {
+        notes.map { (id: $0.id, text: $0.text, columns: $0.columns, jpeg: $0.jpeg) }
+    }
+
     @MainActor
     static func save(
         pieces: [ScanPiece],
@@ -67,6 +134,7 @@ enum ScanCommit {
         replacingRoomID: UUID?,
         worldMap: Data?,
         frames: [ScanHeldFrame],
+        notes: [ScanHeldNote] = [],
         store: HomeStore
     ) async throws -> Result {
         if let replacingRoomID {
@@ -76,6 +144,7 @@ enum ScanCommit {
                 roomID: replacingRoomID,
                 worldMap: worldMap,
                 frames: frames,
+                notes: notes,
                 store: store
             )
             return Result(needsNudge: false, roomIDs: [], sharesSpace: false)
@@ -104,6 +173,7 @@ enum ScanCommit {
                 homeId: homeID
             )
         }
+        try install(notes: notes, pieces: paired, replacingRoomID: nil, homeID: homeID, store: store)
         let joined = try await place(paired, in: saved, worldMap: worldMap, store: store)
         return joined
     }
@@ -115,6 +185,7 @@ enum ScanCommit {
         roomID: UUID,
         worldMap: Data?,
         frames: [ScanHeldFrame],
+        notes: [ScanHeldNote],
         store: HomeStore
     ) throws {
         guard let piece = pieces.last else { throw ScanCommitError.empty }
@@ -129,6 +200,19 @@ enum ScanCommit {
             frames.map { (id: $0.id, jpeg: $0.jpeg, pose: $0.pose) },
             plan: piece.plan,
             homeId: homeID
+        )
+        try install(
+            notes: notes,
+            pieces: [(piece: piece, room: Room(
+                id: roomID,
+                name: piece.section.name,
+                createdAt: Date(),
+                floorPlan: piece.plan,
+                floor: piece.section.floor
+            ))],
+            replacingRoomID: roomID,
+            homeID: homeID,
+            store: store
         )
         guard let home = store.home(id: homeID) else { return }
         if piece.section.sharesHomeMap, let worldMap {
