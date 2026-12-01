@@ -5,11 +5,34 @@ import Foundation
 /// layout as `ScanCameraPose`. The note lands on the wall, floor, or object the camera faced.
 public enum ScanNotePlacement {
     public static func position(columns: [Double], plan: FloorPlan, reach: Double = 6) -> Vec3? {
+        guard let ray = ray(columns: columns) else { return nil }
+        if let hit = nearestHit(origin: ray.origin, direction: ray.direction, plan: plan, reach: reach) {
+            return hit.point
+        }
+        let dropped = ray.origin + ray.direction.scaled(0.8)
+        return Vec3(x: dropped.x, y: max(0, dropped.y), z: dropped.z)
+    }
+
+    /// The surface the camera actually faced. Nil when the note would only be dropped in front of the lens.
+    public static func surfacePosition(columns: [Double], plan: FloorPlan, reach: Double = 6) -> Vec3? {
+        guard let ray = ray(columns: columns) else { return nil }
+        return nearestHit(origin: ray.origin, direction: ray.direction, plan: plan, reach: reach)?.point
+    }
+
+    private static func ray(columns: [Double]) -> (origin: Vec3, direction: Vec3)? {
         guard columns.count == 16 else { return nil }
         let origin = Vec3(x: columns[12], y: columns[13], z: columns[14])
         guard origin.x.isFinite, origin.y.isFinite, origin.z.isFinite else { return nil }
         let forward = Vec3(x: -columns[8], y: -columns[9], z: -columns[10])
-        let direction = forward.normalized(fallback: Vec3(x: 0, y: 0, z: -1))
+        return (origin, forward.normalized(fallback: Vec3(x: 0, y: 0, z: -1)))
+    }
+
+    private static func nearestHit(
+        origin: Vec3,
+        direction: Vec3,
+        plan: FloorPlan,
+        reach: Double
+    ) -> (t: Double, point: Vec3)? {
         var best: (t: Double, point: Vec3)?
         func consider(_ hit: (t: Double, point: Vec3)?) {
             guard let hit, hit.t > 0.05, hit.t <= reach else { return }
@@ -26,9 +49,7 @@ public enum ScanNotePlacement {
         for object in plan.objects {
             consider(objectHit(origin: origin, direction: direction, object: object))
         }
-        if let best { return best.point }
-        let dropped = origin + direction.scaled(0.8)
-        return Vec3(x: dropped.x, y: max(0, dropped.y), z: dropped.z)
+        return best
     }
 
     static func wallHit(origin: Vec3, direction: Vec3, wall: WallSegment) -> (t: Double, point: Vec3)? {
