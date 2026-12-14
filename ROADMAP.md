@@ -6,7 +6,7 @@ Phone upload to Home Assistant is live. The app reads entity state over REST and
 
 The main purpose is exporting rooms and layouts to Home Assistant. The app stays fully useful on its own. Scanning, measuring, annotations, inventory, editing, furniture, walkthrough, and checklists work with no Home Assistant connection. Home Assistant adds live state, device control, and the Lovelace dashboard on top. Maintenance checklists export to Home Assistant to-dos when the phone is connected, and they work as in-app reminders otherwise.
 
-The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, and the v0.5 plan editor are in the app. Sweet Home 3D export is deferred. Next, After that, and Later follow.
+The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, and the v0.5 plan editor are in the app. Sweet Home 3D export is deferred. Next, Next batch, After that, and Later follow.
 
 ## Now
 
@@ -63,6 +63,60 @@ In this order:
 4. **Extend a scan across sessions.** Add a room to an existing home later and auto-align it, with relocalization and shared anchors, reliably.
 5. **Home inventory.** Each appliance or device keeps a model, a serial, a warranty date, and an attached receipt and manual. The record links to a Home Assistant device pin, so one pin shows live state and the warranty.
 
+## Next batch
+
+Two features for the wall. Both are optional. A home with no Home Assistant connection keeps the model, the pins, and every tool that already works on the device.
+
+The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a WebKit view, running on Home Assistant, with voice activation ([Jarrad Grigg, 13 Dec 2026](https://x.com/jarradgrigg/status/2132039077658853573)). Home Scanner keeps the viewers it has. The iPad stays on SceneKit. The Lovelace card stays on `<model-viewer>` (three.js). This batch is the always-on whole-house presentation and Assist, on top of those.
+
+1. **Wall-tablet mode.**
+
+   **Goal.** An iPad on the wall, and the Lovelace card on a panel dashboard, stay on a full-screen view of the whole house. Device pins show live state. A tap toggles a light, a switch, or a fan.
+
+   **Scope.**
+
+   - **Whole-house model.** Every scanned room and floor is one picture. The in-app dollhouse already stacks storeys for a session. This mode opens that picture full screen and leaves it there.
+   - **Stitching rooms.** Rooms on one floor use the alignment the app already stores (`RoomAlignment`: a yaw and a translation per room). Floors stack on the optional `floor` integer at `FloorStack.storyHeight` (3 m). A room with no floor sits on the ground storey until someone sets one. Pins move with the room they belong to. The upload for this view is still one home folder: `layout.json` and `model.glb`, the same **Send to Home Assistant** contract. A saved viewpoint per room (v0.4) is the camera the focus gesture uses.
+   - **Room focus.** Tap a room and the camera moves to that room, using its saved viewpoint when it has one. Tap the room again, or the control at the edge, and the camera returns to the whole house. The card uses the room list it already shows.
+   - **Idle dimming.** After a quiet interval the screen dims. A tap restores the picture. While the picture is dim, the view stops drawing new frames.
+   - **Burn-in protection.** While dimmed, the picture shifts a few pixels on a slow cycle and stays at the lower brightness. The shift moves static pin labels off the same pixels and leaves the house readable.
+   - **Auto-reconnect.** Live pins go through `HomeStateProvider`. `PinBoard` already polls every eight seconds and subscribes to `state_changed`. Today the socket stops after an error and the poll keeps the pins current. In this mode the view stays up, starts the socket again after it drops, and keeps that poll running. The token stays in the Keychain. A small status on the picture shows the connection.
+   - **Kiosk notes.** Guided Access, and Single App Mode on a supervised iPad, stay iOS settings. Settings in the app records the steps: turn Guided Access on, hide the status bar, and set Auto-Lock to Never. On Home Assistant the dashboard view is a panel (`panel: true`) whose only card is `custom:home-scanner-card`, so the house fills the browser. The card uses the dashboard session. The long-lived token stays on the phone.
+   - **Older iPads.** The kiosk draws the measured `model.glb` and the plan mesh. It leaves the per-room RoomPlan USDZ and the photo textures for the room screen. Pin updates follow the existing poll. Photo plates stay off in this mode. The bar: an iPad that can run the app and has no LiDAR still accepts a pin tap while the camera is moving, and a dimmed screen draws nothing until the next tap.
+
+   **Acceptance.**
+
+   - Two or more rooms on two floors open as one house, on the iPad and in the card's panel view. Each pin sits in the room it was placed in.
+   - A pin with an `entity_id` shows the live snapshot from `HomeStateProvider`. Tapping a light, a switch, or a fan toggles it. A pin with no `entity_id` still draws, and a tap selects it on the device.
+   - With no base URL and no token, the kiosk shows the house and the mock pin states (`MockHomeStateProvider`). Scanning, measuring, the plan editor, and the rest of the app stay as they are.
+   - After the idle interval the screen dims and the picture drifts. A tap restores brightness and position.
+   - When the network drops and returns, live state comes back on the same screen. The poll covers the gap, and the socket starts again.
+   - The panel card reads the uploaded `layout.json` and `model.glb` for that home. Toggles use the dashboard session.
+
+   **Depends on.** Device pins with an optional `entity_id`. `HomeStateProvider` (`MockHomeStateProvider` on device, `HomeAssistantClient` for REST, the WebSocket, and toggle). `PinBoard`'s poll and `state_changed` subscription. The `roomscan.home` JSON export and the upload that writes `layout.json` and `model.glb`. The Lovelace card in `web/home-scanner-card/`, which already places pins from that JSON and toggles from `entity_id`. The stored room alignment, the `floor` index, and the dollhouse that already stacks storeys in SceneKit. Saved viewpoints from v0.4.
+
+2. **Voice control through Home Assistant Assist.**
+
+   **Goal.** Push-to-talk, or a wake word, in the app and in wall-tablet mode sends speech to Home Assistant Assist. The 3D view highlights the devices and the rooms the reply names.
+
+   **Scope.**
+
+   - **Push-to-talk** is the control on the model and in wall-tablet mode. Hold, speak, release.
+   - **Wake word** stays off until Settings turns it on. It listens only in wall-tablet mode.
+   - **Assist.** The utterance goes to the conversation API (`POST /api/conversation/process`) or to the Assist pipeline the server is set up to run (`assist_pipeline/run` on the WebSocket). Home Assistant parses the intent. When the reply includes entity ids (the conversation `response.data` targets, or the pipeline result), the 3D view highlights those pins and the rooms that hold them, on the iPad and on the card. State then refreshes through `HomeStateProvider`, the same path a tap uses.
+   - **On-device speech and Home Assistant speech.** Settings offers both. On-device recognition (the system speech API) turns audio into text on the iPad and sends the text to `/api/conversation/process`. The recording stays on the device. Home Assistant speech-to-text streams audio to the Assist pipeline. That path covers a language the device recognizer lacks, and a pipeline that already has its own wake word. Settings states which choice keeps audio on the device and which choice uploads it. The default is on-device text.
+   - **Standalone.** With no base URL and no token, the control says Assist needs a connection. The app keeps no recording for upload and sends no request. The model, the pins, scanning, and the mock states keep working.
+
+   **Acceptance.**
+
+   - With a connection, one push-to-talk utterance and a successful reply highlight each pin whose `entity_id` the reply names. The pin state then updates from `HomeStateProvider`. The room that holds a highlighted pin highlights with it.
+   - A reply that names an entity with no pin in the home leaves the model as it is. Highlighting uses pins that are already placed.
+   - Wake word stays off until Settings enables it, and it listens only in wall-tablet mode.
+   - With on-device speech selected, the request body is text and the audio stays on the device. With Home Assistant speech-to-text selected, audio goes to the Assist pipeline, and Settings says so before that choice is on.
+   - With no connection, the voice control sends no audio and no text. The rest of the app matches a launch with Home Assistant unset.
+
+   **Depends on.** The same device pins and `entity_id`s, `HomeStateProvider`, `roomscan.home` / `layout.json`, and the Lovelace card as wall-tablet mode. Assist is a new call on `HomeAssistantClient`. The upload, the pin schema, and `layout.json` stay as they are. Highlighting matches entity ids already stored on pins. On the card, a highlight follows an Assist reply while the panel is open. The card keeps using the dashboard session. The long-lived token stays in the Keychain.
+
 ## After that
 
 In this order:
@@ -93,6 +147,7 @@ The groups come from products that already sit next to Home Assistant, from phon
 - [magicplan](https://apps.apple.com/us/app/magicplan/id427424432), a measured floor-plan app. Measure and annotate, a walkthrough of the plan, 360° panoramas, and quantities for paint, flooring, and wallpaper are what it is used for.
 - [RoomScan Pro](https://apps.apple.com/us/app/roomscan-pro-lidar-floor-plans/id1504050801), a LiDAR floor-plan app. Dictated voice notes on photos that land on the plan, ceiling height with wall and window areas, a per-room heat-loss estimate, a tap-the-walls mode for a hard room, and Bosch and Leica laser measures are what it already does.
 - The public plan-editor demo from 0xProbability (House Control on X): rooms drawn as boxes with handles, snap guides, and openings that slide along a wall. That pattern is geometry only. Device control stays with the Home Assistant work above.
+- [Jarrad Grigg's kitchen-bench iPad](https://x.com/jarradgrigg/status/2132039077658853573) (13 Dec 2026): SwiftUI, a three.js house in a WebKit view, Home Assistant under it, and voice activation. Wall-tablet mode and Assist voice control in Next batch come from that. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
 
 ## What we keep
 
