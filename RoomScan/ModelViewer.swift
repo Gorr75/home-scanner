@@ -50,6 +50,11 @@ struct RoomModelView: UIViewRepresentable {
     var onMeasurePoint: (Vec3) -> Void = { _ in }
     var onAnnotatePoint: (Vec3) -> Void = { _ in }
     var onSelectMarkup: (UUID) -> Void = { _ in }
+    /// Coloured LiDAR cloud in the same space as the model. Nil for rooms scanned before point clouds.
+    var pointCloud: ColoredPointCloud? = nil
+    /// 0 is the raw scan. 1 is the RoomPlan model.
+    var modelMix: Double = 1
+    var driftHighlight: WallFitHighlight? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -90,19 +95,24 @@ struct RoomModelView: UIViewRepresentable {
         if geometryChanged || view.scene == nil {
             let scene = SCNScene()
             scene.background.contents = view.backgroundColor
+            let model = SCNNode()
+            model.name = "scan-model"
             var usedUSDZ = false
             if let usdzURL, FileManager.default.fileExists(atPath: usdzURL.path),
                let loaded = try? SCNScene(url: usdzURL, options: [.checkConsistency: false]) {
-                copyChildren(from: loaded, into: scene)
+                copyChildren(from: loaded, into: model)
                 usedUSDZ = true
             } else {
-                addProceduralGeometry(to: scene)
+                addProceduralGeometry(to: model)
             }
+            scene.rootNode.addChildNode(model)
             view.scene = scene
             context.coordinator.layers = layers
             context.coordinator.signature = signature
             context.coordinator.urlKey = urlKey
             context.coordinator.renderedUSDZ = usedUSDZ
+            context.coordinator.cloudSignature = nil
+            context.coordinator.driftSignature = nil
             applyOpeningCamera(in: view, scene: scene)
             context.coordinator.cameraToken = cameraToken
             context.coordinator.appliedViewpoint = savedViewpoint
@@ -137,6 +147,7 @@ struct RoomModelView: UIViewRepresentable {
             replaceMarkup(in: scene)
             replaceFurniture(in: scene)
             replaceTextures(in: scene)
+            applyOverlay(in: scene, coordinator: context.coordinator)
         }
     }
 
@@ -181,25 +192,26 @@ struct RoomModelView: UIViewRepresentable {
     }
 
     private func replaceTextures(in scene: SCNScene) {
-        scene.rootNode.childNodes
+        let parent = scene.rootNode.childNode(withName: "scan-model", recursively: false) ?? scene.rootNode
+        parent.childNodes
             .filter { $0.name?.hasPrefix("texture:") == true }
             .forEach { $0.removeFromParentNode() }
         for paint in surfacePaints {
             for layer in layers {
                 if let wall = layer.plan.walls.first(where: { $0.id == paint.surfaceId }) {
-                    addTexturedQuad(SurfaceFrame.wallCorners(wall, offset: layer.offset), paint: paint, in: scene)
+                    addTexturedQuad(SurfaceFrame.wallCorners(wall, offset: layer.offset), paint: paint, to: parent)
                 }
                 if let floor = layer.plan.floors.first(where: { $0.id == paint.surfaceId }) {
                     let corners = SurfaceFrame.floorCorners(floor, offset: layer.offset)
                     if corners.count == 4 {
-                        addTexturedQuad(corners, paint: paint, in: scene)
+                        addTexturedQuad(corners, paint: paint, to: parent)
                     }
                 }
             }
         }
     }
 
-    private func addTexturedQuad(_ corners: [Vec3], paint: SurfacePaint, in scene: SCNScene) {
+    private func addTexturedQuad(_ corners: [Vec3], paint: SurfacePaint, to parent: SCNNode) {
         guard corners.count == 4, paint.corners.count == 4 else { return }
         let vertices = corners.map { SCNVector3(Float($0.x), Float($0.y), Float($0.z)) }
         let coordinates = paint.corners.map { CGPoint(x: $0.x, y: 1 - $0.y) }
@@ -216,25 +228,25 @@ struct RoomModelView: UIViewRepresentable {
         geometry.materials = [material]
         let node = SCNNode(geometry: geometry)
         node.name = "texture:\(paint.surfaceId.uuidString)"
-        scene.rootNode.addChildNode(node)
+        parent.addChildNode(node)
     }
 
-    private func copyChildren(from source: SCNScene, into destination: SCNScene) {
+    private func copyChildren(from source: SCNScene, into parent: SCNNode) {
         for child in source.rootNode.childNodes {
-            destination.rootNode.addChildNode(child.clone())
+            parent.addChildNode(child.clone())
         }
     }
 
-    private func addProceduralGeometry(to scene: SCNScene) {
+    private func addProceduralGeometry(to parent: SCNNode) {
         for layer in layers {
-            addFloors(layer, to: scene)
-            addWalls(layer, to: scene)
-            addOpenings(layer, to: scene)
-            addObjects(layer, to: scene)
+            addFloors(layer, to: parent)
+            addWalls(layer, to: parent)
+            addOpenings(layer, to: parent)
+            addObjects(layer, to: parent)
         }
     }
 
-    private func addFloors(_ layer: PlanLayer, to scene: SCNScene) {
+    private func addFloors(_ layer: PlanLayer, to parent: SCNNode) {
             let color = floorColor(for: layer)
         for floor in layer.plan.floors where floor.corners.count >= 3 {
             let path = UIBezierPath()
@@ -249,11 +261,11 @@ struct RoomModelView: UIViewRepresentable {
             let node = SCNNode(geometry: shape)
             node.eulerAngles.x = -.pi / 2
             node.position.y = Float(layer.offset.y) - 0.02
-            scene.rootNode.addChildNode(node)
+            parent.addChildNode(node)
         }
     }
 
-    private func addWalls(_ layer: PlanLayer, to scene: SCNScene) {
+    private func addWalls(_ layer: PlanLayer, to parent: SCNNode) {
         for wall in layer.plan.walls {
             let start = wall.start + layer.offset
             let end = wall.end + layer.offset
@@ -276,11 +288,11 @@ struct RoomModelView: UIViewRepresentable {
                 Float((start.z + end.z) / 2)
             )
             node.eulerAngles.y = -Float(atan2(dz, dx))
-            scene.rootNode.addChildNode(node)
+            parent.addChildNode(node)
         }
     }
 
-    private func addOpenings(_ layer: PlanLayer, to scene: SCNScene) {
+    private func addOpenings(_ layer: PlanLayer, to parent: SCNNode) {
         for opening in layer.plan.openings {
             let box = SCNBox(
                 width: CGFloat(max(opening.width, 0.05)),
@@ -300,11 +312,11 @@ struct RoomModelView: UIViewRepresentable {
             let center = opening.center + layer.offset
             node.position = SCNVector3(Float(center.x), Float(center.y), Float(center.z))
             node.eulerAngles.y = -Float(opening.yaw)
-            scene.rootNode.addChildNode(node)
+            parent.addChildNode(node)
         }
     }
 
-    private func addObjects(_ layer: PlanLayer, to scene: SCNScene) {
+    private func addObjects(_ layer: PlanLayer, to parent: SCNNode) {
         let hidden = Set(layer.furniture.compactMap(\.replacesObjectId))
         for object in layer.plan.objects where !hidden.contains(object.id) {
             let box = SCNBox(
@@ -318,8 +330,149 @@ struct RoomModelView: UIViewRepresentable {
             let center = object.center + layer.offset
             node.position = SCNVector3(Float(center.x), Float(center.y), Float(center.z))
             node.eulerAngles.y = -Float(object.yaw)
-            scene.rootNode.addChildNode(node)
+            parent.addChildNode(node)
         }
+    }
+
+    private func applyOverlay(in scene: SCNScene, coordinator: Coordinator) {
+        let mix = pointCloud == nil ? 1 : min(1, max(0, modelMix))
+        scene.rootNode.childNode(withName: "scan-model", recursively: false)?.opacity = CGFloat(mix)
+        syncPointCloud(in: scene, coordinator: coordinator, opacity: CGFloat(1 - mix))
+        syncDrift(in: scene, coordinator: coordinator)
+    }
+
+    private func syncPointCloud(in scene: SCNScene, coordinator: Coordinator, opacity: CGFloat) {
+        let signature = pointCloud.map(Self.cloudSignature)
+        if coordinator.cloudSignature != signature {
+            scene.rootNode.childNode(withName: "scan-cloud", recursively: false)?.removeFromParentNode()
+            if let pointCloud, !pointCloud.points.isEmpty, let node = pointNode(for: pointCloud) {
+                scene.rootNode.addChildNode(node)
+            }
+            coordinator.cloudSignature = signature
+        }
+        scene.rootNode.childNode(withName: "scan-cloud", recursively: false)?.opacity = opacity
+    }
+
+    private func syncDrift(in scene: SCNScene, coordinator: Coordinator) {
+        let signature = driftHighlight.map { highlight in
+            "\(highlight.wallID.uuidString) \(highlight.patch.column) \(highlight.patch.row) \(Int(highlight.patch.medianOffsetMillimeters.rounded()))"
+        }
+        guard coordinator.driftSignature != signature else { return }
+        scene.rootNode.childNode(withName: "scan-drift", recursively: false)?.removeFromParentNode()
+        coordinator.driftSignature = signature
+        guard let highlight = driftHighlight else { return }
+        let root = SCNNode()
+        root.name = "scan-drift"
+        if highlight.wallCorners.count == 4 {
+            root.addChildNode(overlayQuad(
+                highlight.wallCorners,
+                color: UIColor(red: 0.55, green: 0.23, blue: 0.20, alpha: 0.28),
+                name: "scan-drift-wall"
+            ))
+        }
+        if highlight.patch.corners.count == 4 {
+            root.addChildNode(overlayQuad(
+                highlight.patch.corners,
+                color: UIColor(red: 0.96, green: 0.62, blue: 0.18, alpha: 0.9),
+                name: "scan-drift-patch"
+            ))
+        }
+        scene.rootNode.addChildNode(root)
+    }
+
+    private func pointNode(for cloud: ColoredPointCloud) -> SCNNode? {
+        let count = cloud.points.count
+        guard count > 0 else { return nil }
+        var vertices = [Float]()
+        var colors = [Float]()
+        vertices.reserveCapacity(count * 3)
+        colors.reserveCapacity(count * 3)
+        for point in cloud.points {
+            vertices.append(Float(point.position.x))
+            vertices.append(Float(point.position.y))
+            vertices.append(Float(point.position.z))
+            colors.append(Float(point.color.red) / 255)
+            colors.append(Float(point.color.green) / 255)
+            colors.append(Float(point.color.blue) / 255)
+        }
+        let vertexData = vertices.withUnsafeBufferPointer { Data(buffer: $0) }
+        let colorData = colors.withUnsafeBufferPointer { Data(buffer: $0) }
+        let stride = MemoryLayout<Float>.size * 3
+        let vertexSource = SCNGeometrySource(
+            data: vertexData,
+            semantic: .vertex,
+            vectorCount: count,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: stride
+        )
+        let colorSource = SCNGeometrySource(
+            data: colorData,
+            semantic: .color,
+            vectorCount: count,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: stride
+        )
+        let element = SCNGeometryElement(
+            data: nil,
+            primitiveType: .point,
+            primitiveCount: count,
+            bytesPerIndex: MemoryLayout<Int32>.size
+        )
+        element.pointSize = 5
+        element.minimumPointScreenSpaceRadius = 1.5
+        element.maximumPointScreenSpaceRadius = 7
+        let geometry = SCNGeometry(sources: [vertexSource, colorSource], elements: [element])
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = UIColor.white
+        material.isDoubleSided = true
+        geometry.materials = [material]
+        let node = SCNNode(geometry: geometry)
+        node.name = "scan-cloud"
+        return node
+    }
+
+    private func overlayQuad(_ corners: [Vec3], color: UIColor, name: String) -> SCNNode {
+        let vertices = corners.map { SCNVector3(Float($0.x), Float($0.y), Float($0.z)) }
+        let source = SCNGeometrySource(vertices: vertices)
+        let indices: [UInt32] = [0, 1, 2, 0, 2, 3]
+        let indexData = indices.withUnsafeBufferPointer { Data(buffer: $0) }
+        let element = SCNGeometryElement(data: indexData, primitiveType: .triangles, primitiveCount: 2, bytesPerIndex: 4)
+        let geometry = SCNGeometry(sources: [source], elements: [element])
+        let material = SCNMaterial()
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 1
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        material.diffuse.contents = UIColor(red: red, green: green, blue: blue, alpha: 1)
+        material.lightingModel = .constant
+        material.isDoubleSided = true
+        material.transparency = alpha
+        geometry.materials = [material]
+        let node = SCNNode(geometry: geometry)
+        node.name = name
+        return node
+    }
+
+    private static func cloudSignature(_ cloud: ColoredPointCloud) -> Int {
+        var hash = cloud.points.count
+        if let first = cloud.points.first {
+            hash = hash &* 31 &+ Int(first.position.x * 1000)
+            hash = hash &* 31 &+ Int(first.position.y * 1000)
+            hash = hash &* 31 &+ Int(first.color.red)
+        }
+        if let last = cloud.points.last {
+            hash = hash &* 31 &+ Int(last.position.z * 1000)
+            hash = hash &* 31 &+ Int(last.color.blue)
+        }
+        return hash
     }
 
     private func floorColor(for layer: PlanLayer) -> UIColor {
@@ -704,6 +857,8 @@ struct RoomModelView: UIViewRepresentable {
         var appliedViewpoint: CameraViewpoint?
         var lastCaptureToken = 0
         var renderedUSDZ = false
+        var cloudSignature: Int?
+        var driftSignature: String?
         var furniturePan: UIPanGestureRecognizer?
         private var draggingFurniture: UUID?
 

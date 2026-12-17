@@ -30,7 +30,8 @@ enum HomeExportActions {
             for: home,
             usdzFiles: store.usdzFiles(in: home),
             textures: store.appliedTextures(in: home),
-            media: store.mediaFiles(in: home)
+            media: store.mediaFiles(in: home),
+            plyFiles: store.plyFiles(in: home)
         )
         var name = home.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = "Home" }
@@ -48,5 +49,64 @@ enum HomeExportActions {
             receipts.append(receipt)
         }
         return receipts
+    }
+
+    static func glbURL(for home: Home, store: HomeStore, roomID: UUID?) throws -> URL {
+        let packages = try HomeExport.packages(
+            for: home,
+            usdzFiles: store.usdzFiles(in: home),
+            textures: store.appliedTextures(in: home),
+            media: store.mediaFiles(in: home)
+        )
+        let package: ScanPackage
+        if let roomID {
+            guard let match = packages.first(where: { $0.slug == roomID.uuidString }) else {
+                throw HomeRepositoryError.missingRoom(roomID)
+            }
+            package = match
+        } else {
+            guard let first = packages.first else {
+                throw HomeRepositoryError.missingHome(home.id)
+            }
+            package = first
+        }
+        return try writeTemporary(package.modelGLB, name: fileName(package.title, ext: "glb"))
+    }
+
+    /// One room shares `pointcloud.ply`. Several rooms share a zip of named clouds.
+    static func pointCloudURL(for home: Home, store: HomeStore, roomID: UUID?) throws -> URL? {
+        let rooms: [Room]
+        if let roomID {
+            guard let room = home.room(id: roomID) else { return nil }
+            rooms = [room]
+        } else {
+            rooms = home.rooms
+        }
+        var entries: [(path: String, data: Data)] = []
+        for room in rooms {
+            guard let relative = room.assets.pointCloud,
+                  let url = store.existingFile(homeId: home.id, relative: relative),
+                  let data = try? Data(contentsOf: url),
+                  !data.isEmpty else { continue }
+            entries.append((fileName(room.name, ext: "ply"), data))
+        }
+        if entries.isEmpty { return nil }
+        if entries.count == 1 {
+            return try writeTemporary(entries[0].data, name: "pointcloud.ply")
+        }
+        return try writeTemporary(StoredZip.archive(files: entries), name: "pointclouds.zip")
+    }
+
+    private static func writeTemporary(_ data: Data, name: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    private static func fileName(_ title: String, ext: String) -> String {
+        var name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { name = "Room" }
+        name = name.replacingOccurrences(of: "/", with: "-")
+        return "\(name).\(ext)"
     }
 }

@@ -38,6 +38,10 @@ struct RoomDetailView: View {
     @State private var replacingObjectID: UUID?
     @State private var selectedFurnitureID: UUID?
     @State private var captureToken = 0
+    @State private var modelMix = 1.0
+    @State private var driftTolerance = WallFitCheck.defaultToleranceMillimeters
+    @State private var loadedCloud: ColoredPointCloud?
+    @State private var wallReport: WallFitReport?
     @State private var markup = MarkupSession()
     @State private var editingNote: RoomAnnotation?
     @State private var editingItem: InventoryRoute?
@@ -276,6 +280,7 @@ struct RoomDetailView: View {
                 sun: pinBoard.sun,
                 now: timeline.date
             )
+            let summary = wallReport?.summary(toleranceMillimeters: driftTolerance)
             RoomModelView(
                 layers: PlanLayers.single(room),
                 usdzURL: room.flooring == nil ? store.roomModelURL(in: home, room: room) : nil,
@@ -320,8 +325,14 @@ struct RoomDetailView: View {
                 onAnnotatePoint: { point in
                     placeNote(at: point, layers: PlanLayers.single(room))
                 },
-                onSelectMarkup: { selectMarkup($0, in: home) }
+                onSelectMarkup: { selectMarkup($0, in: home) },
+                pointCloud: loadedCloud,
+                modelMix: loadedCloud == nil ? 1 : modelMix,
+                driftHighlight: summary?.worst
             )
+            .task(id: overlayToken(room)) {
+                await loadOverlay(for: room)
+            }
             .overlay(alignment: .top) {
                 if let tint {
                     DaylightScrubber(previewHour: $previewHour, now: timeline.date, tint: tint)
@@ -331,6 +342,14 @@ struct RoomDetailView: View {
             }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
+                    if loadedCloud != nil {
+                        ScanOverlayBar(
+                            modelMix: $modelMix,
+                            tolerance: $driftTolerance,
+                            summary: summary
+                        )
+                        .padding(.bottom, 6)
+                    }
                     MarkupBar(
                         tool: markup.tool,
                         hint: markup.hint,
@@ -679,7 +698,9 @@ struct RoomDetailView: View {
                 Button("Floor plan PDF") { sharePDF() }
                 Button("Open in Home Assistant") { openCompanion() }
                 Button("Export layout JSON") { shareJSON() }
+                Button("Share GLB") { shareGLB() }
                 Button("Share USDZ") { shareModel() }
+                Button("Share PLY") { sharePLY() }
                 Button("Reset camera") { cameraToken += 1 }
                 Divider()
                 Button("Delete room", role: .destructive) { confirmingDelete = true }
@@ -937,6 +958,57 @@ struct RoomDetailView: View {
         guard let home else { return }
         do {
             SharePresenter.present(url: try store.exportLayout(for: home))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func overlayToken(_ room: Room) -> String {
+        var parts = [room.assets.pointCloud ?? "-"]
+        for wall in room.floorPlan.walls {
+            parts.append("\(wall.id.uuidString) \(wall.start.x) \(wall.end.x) \(wall.start.z) \(wall.end.z) \(wall.height)")
+        }
+        for opening in room.floorPlan.openings {
+            parts.append("\(opening.id.uuidString) \(opening.center.x) \(opening.center.y) \(opening.width) \(opening.height)")
+        }
+        return parts.joined(separator: "|")
+    }
+
+    private func loadOverlay(for room: Room) async {
+        guard let path = room.assets.pointCloud,
+              let url = store.existingFile(homeId: homeID, relative: path),
+              let data = try? Data(contentsOf: url) else {
+            loadedCloud = nil
+            wallReport = nil
+            return
+        }
+        let plan = room.floorPlan
+        let decoded = await Task.detached(priority: .userInitiated) { () -> (ColoredPointCloud, WallFitReport)? in
+            guard let cloud = try? PointCloudPLY.decode(data), !cloud.points.isEmpty else { return nil }
+            return (cloud, WallFitCheck.evaluate(plan: plan, cloud: cloud))
+        }.value
+        if Task.isCancelled { return }
+        loadedCloud = decoded?.0
+        wallReport = decoded?.1
+    }
+
+    private func shareGLB() {
+        guard let home else { return }
+        do {
+            SharePresenter.present(url: try HomeExportActions.glbURL(for: home, store: store, roomID: roomID))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func sharePLY() {
+        guard let home else { return }
+        do {
+            guard let url = try HomeExportActions.pointCloudURL(for: home, store: store, roomID: roomID) else {
+                errorMessage = "This room has no point cloud yet. Scan it again with LiDAR to save pointcloud.ply. Rooms saved before this still open, and GLB and USDZ stay available."
+                return
+            }
+            SharePresenter.present(url: url)
         } catch {
             errorMessage = error.localizedDescription
         }

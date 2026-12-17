@@ -236,8 +236,10 @@ struct HomeDetailView: View {
                 Button("Floor plan PDF") { sharePDF() }
                 Button("Open in Home Assistant") { openCompanion() }
                 Button("Export layout JSON") { shareJSON() }
-                Button("Share 3D model") { shareModel() }
+                Button("Share GLB") { shareGLB() }
+                Button("Share USDZ") { shareModel() }
                     .disabled(home.flatMap { store.structureModelURL(in: $0) } == nil)
+                Button("Share point clouds") { sharePointClouds() }
             } label: {
                 Image(systemName: "square.and.arrow.up")
             }
@@ -546,6 +548,28 @@ struct HomeDetailView: View {
         guard let home else { return }
         do {
             SharePresenter.present(url: try store.exportLayout(for: home))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func shareGLB() {
+        guard let home else { return }
+        do {
+            SharePresenter.present(url: try HomeExportActions.glbURL(for: home, store: store, roomID: nil))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func sharePointClouds() {
+        guard let home else { return }
+        do {
+            guard let url = try HomeExportActions.pointCloudURL(for: home, store: store, roomID: nil) else {
+                errorMessage = "No point clouds in this home yet. A LiDAR scan saves pointcloud.ply beside the room model. Older rooms still open and still share GLB and USDZ."
+                return
+            }
+            SharePresenter.present(url: url)
         } catch {
             errorMessage = error.localizedDescription
         }

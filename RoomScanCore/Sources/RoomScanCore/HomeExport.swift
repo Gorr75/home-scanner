@@ -34,6 +34,10 @@ public struct HomeScannerFile: Equatable, Sendable {
     public static func modelUSDZ(_ data: Data) -> HomeScannerFile {
         HomeScannerFile(filename: "model.usdz", mimeType: "model/vnd.usdz+zip", data: data)
     }
+
+    public static func pointCloudPLY(_ data: Data) -> HomeScannerFile {
+        HomeScannerFile(filename: "pointcloud.ply", mimeType: "application/ply", data: data)
+    }
 }
 
 public struct HomeScannerUploadReceipt: Equatable, Sendable {
@@ -64,6 +68,8 @@ public struct ScanPackage: Equatable, Sendable {
     public var layoutJSON: Data
     public var modelGLB: Data
     public var modelUSDZ: Data?
+    /// Coloured LiDAR cloud for a room folder. Kept out of the Home Assistant upload.
+    public var pointCloudPLY: Data?
     /// Photo plates for a one-room folder. Empty for a whole-home package and for older uploads.
     public var plates: [HomeScannerFile]
     /// Note photos, voice notes, and inventory pictures. Paths match the refs in `layout.json`.
@@ -75,6 +81,7 @@ public struct ScanPackage: Equatable, Sendable {
         layoutJSON: Data,
         modelGLB: Data,
         modelUSDZ: Data? = nil,
+        pointCloudPLY: Data? = nil,
         plates: [HomeScannerFile] = [],
         media: [HomeScannerFile] = []
     ) {
@@ -83,10 +90,13 @@ public struct ScanPackage: Equatable, Sendable {
         self.layoutJSON = layoutJSON
         self.modelGLB = modelGLB
         self.modelUSDZ = modelUSDZ
+        self.pointCloudPLY = pointCloudPLY
         self.plates = plates
         self.media = media
     }
 
+    /// Files the Home Assistant upload accepts: `layout.json`, `model.glb`, optional `model.usdz`, plates, and media.
+    /// `pointcloud.ply` is omitted so an older integration, which rejects unknown names, still stores the layout.
     public var files: [HomeScannerFile] {
         var items = [HomeScannerFile.layout(layoutJSON), .modelGLB(modelGLB)]
         if let modelUSDZ {
@@ -104,7 +114,11 @@ public struct ScanPackage: Equatable, Sendable {
     }
 
     public var zipEntries: [(path: String, data: Data)] {
-        files.map { file in
+        var items = files
+        if let pointCloudPLY, !pointCloudPLY.isEmpty {
+            items.append(.pointCloudPLY(pointCloudPLY))
+        }
+        return items.map { file in
             ("home_scanner/\(slug)/\(file.filename)", file.data)
         }
     }
@@ -117,14 +131,22 @@ public enum HomeExport {
         for home: Home,
         usdzFiles: [String: Data] = [:],
         textures: [AppliedTexture] = [],
-        media: [String: Data] = [:]
+        media: [String: Data] = [:],
+        plyFiles: [String: Data] = [:]
     ) throws -> [ScanPackage] {
         var packages: [ScanPackage] = []
         packages.append(try homePackage(home, usdzFiles: usdzFiles, textures: textures, media: media))
         for room in home.rooms {
             let ids = surfaceIDs(in: room.floorPlan)
             let roomTextures = textures.filter { ids.contains($0.surfaceId) }
-            packages.append(try roomPackage(home, room: room, usdzFiles: usdzFiles, textures: roomTextures, media: media))
+            packages.append(try roomPackage(
+                home,
+                room: room,
+                usdzFiles: usdzFiles,
+                textures: roomTextures,
+                media: media,
+                plyFiles: plyFiles
+            ))
         }
         return packages
     }
@@ -133,9 +155,16 @@ public enum HomeExport {
         for home: Home,
         usdzFiles: [String: Data] = [:],
         textures: [AppliedTexture] = [],
-        media: [String: Data] = [:]
+        media: [String: Data] = [:],
+        plyFiles: [String: Data] = [:]
     ) throws -> Data {
-        let entries = try packages(for: home, usdzFiles: usdzFiles, textures: textures, media: media).flatMap(\.zipEntries)
+        let entries = try packages(
+            for: home,
+            usdzFiles: usdzFiles,
+            textures: textures,
+            media: media,
+            plyFiles: plyFiles
+        ).flatMap(\.zipEntries)
         return StoredZip.archive(files: entries)
     }
 
@@ -179,7 +208,14 @@ public enum HomeExport {
         )
     }
 
-    private static func roomPackage(_ home: Home, room: Room, usdzFiles: [String: Data], textures: [AppliedTexture], media: [String: Data]) throws -> ScanPackage {
+    private static func roomPackage(
+        _ home: Home,
+        room: Room,
+        usdzFiles: [String: Data],
+        textures: [AppliedTexture],
+        media: [String: Data],
+        plyFiles: [String: Data]
+    ) throws -> ScanPackage {
         let slug = try requireSlug(room.id.uuidString)
         let single = Home(
             id: home.id,
@@ -212,6 +248,7 @@ public enum HomeExport {
             layoutJSON: try HomeLayoutDocument(home: single).encode(),
             modelGLB: glb,
             modelUSDZ: usdz,
+            pointCloudPLY: room.assets.pointCloud.flatMap { plyFiles[$0] },
             media: mediaFiles(referencedBy: room.mediaPaths, in: media)
         )
     }

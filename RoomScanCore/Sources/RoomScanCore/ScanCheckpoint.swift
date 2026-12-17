@@ -32,6 +32,8 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
     public var spaceId: UUID
     /// The section was captured after the saved world map locked, so it shares that space.
     public var sharesHomeMap: Bool
+    /// Coloured PLY written beside the captured room. Nil for checkpoints saved before point clouds.
+    public var pointCloud: String?
 
     public init(
         id: UUID,
@@ -40,7 +42,8 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
         finished: Bool,
         floor: Int? = nil,
         spaceId: UUID,
-        sharesHomeMap: Bool = false
+        sharesHomeMap: Bool = false,
+        pointCloud: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -49,10 +52,11 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
         self.floor = floor
         self.spaceId = spaceId
         self.sharesHomeMap = sharesHomeMap
+        self.pointCloud = pointCloud
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, capturedRoom, finished, floor, spaceId, sharesHomeMap
+        case id, name, capturedRoom, finished, floor, spaceId, sharesHomeMap, pointCloud
     }
 
     public init(from decoder: Decoder) throws {
@@ -64,6 +68,7 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
         floor = try container.decodeIfPresent(Int.self, forKey: .floor)
         spaceId = try container.decodeIfPresent(UUID.self, forKey: .spaceId) ?? id
         sharesHomeMap = try container.decodeIfPresent(Bool.self, forKey: .sharesHomeMap) ?? false
+        pointCloud = try container.decodeIfPresent(String.self, forKey: .pointCloud)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -75,6 +80,7 @@ public struct ScanCheckpointSection: Codable, Equatable, Sendable, Identifiable 
         try container.encodeIfPresent(floor, forKey: .floor)
         try container.encode(spaceId, forKey: .spaceId)
         try container.encode(sharesHomeMap, forKey: .sharesHomeMap)
+        try container.encodeIfPresent(pointCloud, forKey: .pointCloud)
     }
 }
 
