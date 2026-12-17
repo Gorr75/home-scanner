@@ -8,6 +8,7 @@ struct ScanPiece: Identifiable {
     var plan: FloorPlan
     var json: Data
     var usdz: Data?
+    var pointCloud: Data?
 
     var id: UUID { section.id }
 }
@@ -43,12 +44,16 @@ enum ScanCommit {
             }
             let room = try ScanArchive.decodeRoom(data)
             let json = try ScanArchive.encodeRoom(room)
+            let ply = section.pointCloud.flatMap { relative in
+                try? store.data(checkpoint.id, relative: relative)
+            }
             pieces.append(ScanPiece(
                 section: section,
                 room: room,
                 plan: FloorPlanExtractor.floorPlan(from: room),
                 json: json,
-                usdz: try? ScanArchive.usdzData(for: room)
+                usdz: try? ScanArchive.usdzData(for: room),
+                pointCloud: ply
             ))
         }
         guard !pieces.isEmpty else { throw ScanCommitError.empty }
@@ -157,7 +162,8 @@ enum ScanCommit {
                 floor: piece.section.floor,
                 floorPlan: piece.plan,
                 capturedJSON: piece.json,
-                usdz: piece.usdz
+                usdz: piece.usdz,
+                pointCloud: piece.pointCloud
             )
         }
         let saved = try store.addCapturedRooms(homeId: homeID, drafts: drafts)
@@ -194,7 +200,8 @@ enum ScanCommit {
             roomId: roomID,
             floorPlan: piece.plan,
             capturedJSON: piece.json,
-            usdz: piece.usdz
+            usdz: piece.usdz,
+            pointCloud: piece.pointCloud
         )
         try store.installScanFrames(
             frames.map { (id: $0.id, jpeg: $0.jpeg, pose: $0.pose) },

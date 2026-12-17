@@ -37,6 +37,30 @@ final class HomeExportTests: XCTestCase {
         XCTAssertTrue(zip.contains(Data("roomscan.home".utf8)))
     }
 
+    func testPointCloudStaysInTheZipAndOutOfTheUpload() throws {
+        var home = SampleApartment.make()
+        home.rooms[0].assets.pointCloud = "rooms/kitchen.ply"
+        let ply = Data("ply-bytes".utf8)
+        let packages = try HomeExport.packages(for: home, plyFiles: ["rooms/kitchen.ply": ply])
+        let homePackage = try XCTUnwrap(packages.first)
+        XCTAssertNil(homePackage.pointCloudPLY)
+        XCTAssertFalse(homePackage.files.map(\.filename).contains("pointcloud.ply"))
+        let kitchen = packages[1]
+        XCTAssertEqual(kitchen.pointCloudPLY, ply)
+        XCTAssertEqual(kitchen.files.map(\.filename), ["layout.json", "model.glb"])
+        XCTAssertEqual(
+            kitchen.zipEntries.map(\.path),
+            [
+                "home_scanner/\(SampleApartment.kitchenID.uuidString)/layout.json",
+                "home_scanner/\(SampleApartment.kitchenID.uuidString)/model.glb",
+                "home_scanner/\(SampleApartment.kitchenID.uuidString)/pointcloud.ply"
+            ]
+        )
+        let zip = try HomeExport.zip(for: home, plyFiles: ["rooms/kitchen.ply": ply])
+        XCTAssertTrue(zip.contains(Data("pointcloud.ply".utf8)))
+        XCTAssertTrue(zip.contains(ply))
+    }
+
     func testGLBJSONDescribesAMesh() throws {
         let data = FloorPlanGLB.data(for: SampleApartment.make().rooms[0].floorPlan)
         XCTAssertEqual(data.prefix(4), Data("glTF".utf8))

@@ -129,14 +129,16 @@ final class HomeStore {
         roomId: UUID,
         floorPlan: FloorPlan,
         capturedJSON: Data,
-        usdz: Data?
+        usdz: Data?,
+        pointCloud: Data? = nil
     ) throws -> Home {
         let home = try repository.replaceRoom(
             homeId: homeId,
             roomId: roomId,
             floorPlan: floorPlan,
             capturedJSON: capturedJSON,
-            usdz: usdz
+            usdz: usdz,
+            pointCloud: pointCloud
         )
         refresh()
         return home
@@ -361,6 +363,18 @@ final class HomeStore {
             }
             return AppliedTexture(surfaceId: photo.surfaceId, jpeg: jpeg, corners: photo.corners)
         }
+    }
+
+    func plyFiles(in home: Home) -> [String: Data] {
+        var files: [String: Data] = [:]
+        for room in home.rooms {
+            guard let relative = room.assets.pointCloud,
+                  let url = existingFile(homeId: home.id, relative: relative),
+                  let data = try? Data(contentsOf: url),
+                  !data.isEmpty else { continue }
+            files[relative] = data
+        }
+        return files
     }
 
     func usdzFiles(in home: Home) -> [String: Data] {

@@ -15,6 +15,8 @@ public struct CapturedRoomDraft: Equatable, Sendable {
     public var floorPlan: FloorPlan
     public var capturedJSON: Data?
     public var usdz: Data?
+    /// Coloured `pointcloud.ply` bytes. Nil when the scan did not capture a cloud.
+    public var pointCloud: Data?
     public var createdAt: Date?
 
     public init(
@@ -24,6 +26,7 @@ public struct CapturedRoomDraft: Equatable, Sendable {
         floorPlan: FloorPlan,
         capturedJSON: Data?,
         usdz: Data?,
+        pointCloud: Data? = nil,
         createdAt: Date? = nil
     ) {
         self.id = id
@@ -32,6 +35,7 @@ public struct CapturedRoomDraft: Equatable, Sendable {
         self.floorPlan = floorPlan
         self.capturedJSON = capturedJSON
         self.usdz = usdz
+        self.pointCloud = pointCloud
         self.createdAt = createdAt
     }
 }
@@ -192,6 +196,11 @@ public final class HomeRepository {
                 try write(usdz, homeId: homeId, relative: relative)
                 assets.usdz = relative
             }
+            if let pointCloud = draft.pointCloud, !pointCloud.isEmpty {
+                let relative = "rooms/\(roomId.uuidString).ply"
+                try write(pointCloud, homeId: homeId, relative: relative)
+                assets.pointCloud = relative
+            }
             let trimmed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
             home.rooms.append(Room(
                 id: roomId,
@@ -218,7 +227,7 @@ public final class HomeRepository {
                     continue
                 }
             }
-            for relative in [room.assets.usdz, room.assets.capturedRoom].compactMap({ $0 }) {
+            for relative in [room.assets.usdz, room.assets.capturedRoom, room.assets.pointCloud].compactMap({ $0 }) {
                 do {
                     try removeFile(homeId: homeId, relative: relative)
                 } catch {
@@ -379,6 +388,7 @@ public final class HomeRepository {
         floorPlan: FloorPlan,
         capturedJSON: Data?,
         usdz: Data?,
+        pointCloud: Data? = nil,
         now: Date = Date()
     ) throws -> Home {
         guard var home = homes.first(where: { $0.id == homeId }) else {
@@ -398,6 +408,14 @@ public final class HomeRepository {
             let relative = assets.usdz ?? "rooms/\(roomId.uuidString).usdz"
             try write(usdz, homeId: homeId, relative: relative)
             assets.usdz = relative
+        }
+        if let pointCloud, !pointCloud.isEmpty {
+            let relative = assets.pointCloud ?? "rooms/\(roomId.uuidString).ply"
+            try write(pointCloud, homeId: homeId, relative: relative)
+            assets.pointCloud = relative
+        } else if let existing = assets.pointCloud {
+            try? removeFile(homeId: homeId, relative: existing)
+            assets.pointCloud = nil
         }
         room.floorPlan = floorPlan
         room.assets = assets

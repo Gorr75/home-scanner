@@ -96,6 +96,9 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
     private var normalSince: Date?
     private var checkpointTimer: Timer?
     private var worldMapTimer: Timer?
+    private var pointCloudTimer: Timer?
+    private var pointClouds: [UUID: PointCloudAccumulator] = [:]
+    private var persistedPointCounts: [UUID: Int] = [:]
     private var observers: [NSObjectProtocol] = []
 
     var phaseIsProcessing: Bool {
@@ -240,6 +243,7 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
 
     func finish() {
         guard phase == .scanning else { return }
+        samplePointCloud()
         arSession = captureView?.captureSession.arSession ?? arSession
         if mode == .wholeFloor {
             stopIntent = .finishFloor
@@ -254,6 +258,7 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
 
     func nextRoom() {
         guard showsNextRoom else { return }
+        samplePointCloud()
         stopIntent = .nextSection
         phase = .betweenRooms
         arSession = captureView?.captureSession.arSession ?? arSession
@@ -314,12 +319,15 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
                 room = try ScanArchive.decodeRoom(data)
             }
             let json = try ScanArchive.encodeRoom(room)
+            storePointCloud(sectionID: section.id)
+            let cloud = pointCloudData(for: section)
             pieces.append(ScanPiece(
                 section: section,
                 room: room,
                 plan: FloorPlanExtractor.floorPlan(from: room),
                 json: json,
-                usdz: try? ScanArchive.usdzData(for: room)
+                usdz: try? ScanArchive.usdzData(for: room),
+                pointCloud: cloud
             ))
         }
         guard !pieces.isEmpty else { throw ScanCommitError.empty }
@@ -642,6 +650,9 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
             )
             checkpoint.worldMap = ScanCheckpoint.worldMapFilename
         }
+        for id in pointClouds.keys {
+            storePointCloud(sectionID: id)
+        }
         checkpoint.phase = markInterrupted ? .interrupted : .scanning
         checkpoint.updatedAt = Date()
         checkpoint.relocalized = relocalized
@@ -669,6 +680,9 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
         worldMapTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
             self?.refreshWorldMap()
         }
+        pointCloudTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.samplePointCloud()
+        }
     }
 
     private func invalidateTimers() {
@@ -676,6 +690,42 @@ final class ScanSessionController: NSObject, ObservableObject, RoomCaptureViewDe
         checkpointTimer = nil
         worldMapTimer?.invalidate()
         worldMapTimer = nil
+        pointCloudTimer?.invalidate()
+        pointCloudTimer = nil
+    }
+
+    private func samplePointCloud() {
+        guard phase == .scanning, !cancelled, !didStop else { return }
+        guard let frame = captureView?.captureSession.arSession.currentFrame else { return }
+        openSectionIfNeeded()
+        guard let id = activeSectionID else { return }
+        let samples = ScanPointSampler.sample(frame: frame)
+        guard !samples.isEmpty else { return }
+        var cloud = pointClouds[id] ?? PointCloudAccumulator(budget: .iphoneScan)
+        cloud.insert(samples)
+        pointClouds[id] = cloud
+    }
+
+    private func storePointCloud(sectionID: UUID) {
+        guard let checkpoints, let cloud = pointClouds[sectionID]?.cloud(), !cloud.points.isEmpty else { return }
+        guard persistedPointCounts[sectionID] != cloud.points.count else { return }
+        guard let index = checkpoint.sections.firstIndex(where: { $0.id == sectionID }) else { return }
+        let relative = checkpoint.sections[index].pointCloud ?? "sections/\(sectionID.uuidString).ply"
+        do {
+            try checkpoints.writePayload(checkpoint.id, relative: relative, data: PointCloudPLY.encode(cloud))
+        } catch {
+            return
+        }
+        checkpoint.sections[index].pointCloud = relative
+        persistedPointCounts[sectionID] = cloud.points.count
+    }
+
+    private func pointCloudData(for section: ScanCheckpointSection) -> Data? {
+        if let cloud = pointClouds[section.id]?.cloud(), !cloud.points.isEmpty {
+            return PointCloudPLY.encode(cloud)
+        }
+        guard let relative = section.pointCloud, let checkpoints else { return nil }
+        return try? checkpoints.data(checkpoint.id, relative: relative)
     }
 
     private func stopSession(pauseARSession: Bool) {

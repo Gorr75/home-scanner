@@ -112,10 +112,13 @@ public struct RoomAssets: Codable, Equatable, Sendable {
     public var usdz: String?
     /// Apple's encoded `CapturedRoom`, relative to the home directory.
     public var capturedRoom: String?
+    /// Coloured LiDAR cloud, for example `rooms/<id>.ply`. Nil on rooms scanned before point clouds were stored.
+    public var pointCloud: String?
 
-    public init(usdz: String? = nil, capturedRoom: String? = nil) {
+    public init(usdz: String? = nil, capturedRoom: String? = nil, pointCloud: String? = nil) {
         self.usdz = usdz
         self.capturedRoom = capturedRoom
+        self.pointCloud = pointCloud
     }
 }
 
