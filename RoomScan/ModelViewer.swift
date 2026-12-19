@@ -1005,7 +1005,12 @@ struct RoomModelView: UIViewRepresentable {
             let hits = view.hitTest(point, options: [
                 SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue
             ])
-            return hits.lazy.compactMap { self.furnitureID(in: $0.node) }.first
+            for hit in hits {
+                if let id = furnitureID(in: hit.node) {
+                    return id
+                }
+            }
+            return nil
         }
 
         private func furnitureID(in node: SCNNode) -> UUID? {
