@@ -26,6 +26,13 @@ struct HomeDetailView: View {
 
     private var home: Home? { store.home(id: homeID) }
 
+    private var pinRefreshID: String {
+        guard let pins = home?.pins else { return "" }
+        return pins.map { pin in
+            "\(pin.id.uuidString)|\(pin.entityId ?? "")"
+        }.joined(separator: ",")
+    }
+
     var body: some View {
         PaperScreen {
             if let home {
@@ -65,7 +72,13 @@ struct HomeDetailView: View {
                     if !RoomAlignment.applied(to: home).overlaps.isEmpty {
                         overlapSection(home)
                     }
-                    roomSections(home)
+                    HomeRoomSections(
+                        home: home,
+                        onScanRoom: { requestScan(.room, floor: $0) },
+                        onScanFloor: { requestScan(.wholeFloor, floor: $0) },
+                        onDelete: { pendingRoom = $0 },
+                        caption: { roomCaption($0, in: home) }
+                    )
                     Section {
                         if home.rooms.isEmpty {
                             Text("Scan a room, then stack another floor on top of it.")
@@ -162,7 +175,7 @@ struct HomeDetailView: View {
         } message: {
             Text(storageWarning ?? ScanGuardAdvice.storageMessage)
         }
-        .task(id: home?.pins.map { "\($0.id.uuidString)|\($0.entityId ?? "")" }.joined(separator: ",") ?? "") {
+        .task(id: pinRefreshID) {
             await pinBoard.refresh(pins: home?.pins ?? [])
         }
         .sheet(item: $editor) { pin in
@@ -308,62 +321,6 @@ struct HomeDetailView: View {
             return "Drag to orbit the 3D model. The floor plan is the same measurement, seen from above."
         }
         return "Each scan still has its own origin. Combine them after two LiDAR passes through a shared door."
-    }
-
-    @ViewBuilder
-    private func roomSections(_ home: Home) -> some View {
-        if home.rooms.isEmpty {
-            Section {
-                Text("Scan the kitchen, then the rooms that open off it.")
-                    .foregroundStyle(Theme.secondary)
-                scanButtons(floor: nil)
-            } header: {
-                Text("Rooms")
-            } footer: {
-                Text("Scan a room locks onto the saved map of this home when one exists, so the new room lands in the same place. Whole floor keeps one camera running through each doorway.")
-            }
-        } else {
-            let groups = FloorGrouping.groups(in: home.rooms)
-            let plain = groups.count == 1 && groups[0].level == nil
-            ForEach(groups) { group in
-                Section(plain ? "Rooms" : FloorGrouping.label(for: group.level)) {
-                    ForEach(group.rooms) { room in
-                        NavigationLink(value: AppRoute.room(home: home.id, room: room.id)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(room.name)
-                                Text(roomCaption(room, in: home))
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                        }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) { pendingRoom = room }
-                        }
-                    }
-                    scanButtons(floor: group.level)
-                } footer: {
-                    if group.id == groups.last?.id {
-                        Text("Scan a room locks onto the saved map of this home when one exists, so the new room lands in the same place. Whole floor keeps one camera running through each doorway.")
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func scanButtons(floor: Int?) -> some View {
-        if LiDARSupport.canScan {
-            Button {
-                requestScan(.room, floor: floor)
-            } label: {
-                Label("Scan a room", systemImage: "viewfinder")
-            }
-            Button {
-                requestScan(.wholeFloor, floor: floor)
-            } label: {
-                Label("Scan the whole floor", systemImage: "square.split.2x2")
-            }
-        }
     }
 
     private var storageAlertPresented: Binding<Bool> {
@@ -611,4 +568,149 @@ struct HomeDetailView: View {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+private struct HomeRoomSections: View {
+    let home: Home
+    var onScanRoom: (Int?) -> Void
+    var onScanFloor: (Int?) -> Void
+    var onDelete: (Room) -> Void
+    var caption: (Room) -> String
+
+    var body: some View {
+        if home.rooms.isEmpty {
+            HomeEmptyRoomsSection(onScanRoom: onScanRoom, onScanFloor: onScanFloor)
+        } else {
+            HomeFilledRoomsSections(
+                home: home,
+                onScanRoom: onScanRoom,
+                onScanFloor: onScanFloor,
+                onDelete: onDelete,
+                caption: caption
+            )
+        }
+    }
+}
+
+private struct HomeEmptyRoomsSection: View {
+    var onScanRoom: (Int?) -> Void
+    var onScanFloor: (Int?) -> Void
+
+    var body: some View {
+        Section {
+            Text("Scan the kitchen, then the rooms that open off it.")
+                .foregroundStyle(Theme.secondary)
+            HomeRoomScanButtons(floor: nil, onScanRoom: onScanRoom, onScanFloor: onScanFloor)
+        } header: {
+            Text("Rooms")
+        } footer: {
+            Text(HomeRoomSectionsCopy.scanHint)
+        }
+    }
+}
+
+private struct HomeFilledRoomsSections: View {
+    let home: Home
+    var onScanRoom: (Int?) -> Void
+    var onScanFloor: (Int?) -> Void
+    var onDelete: (Room) -> Void
+    var caption: (Room) -> String
+
+    var body: some View {
+        let groups = FloorGrouping.groups(in: home.rooms)
+        let plain = groups.count == 1 && groups[0].level == nil
+        ForEach(groups) { group in
+            HomeFloorRoomsSection(
+                homeID: home.id,
+                group: group,
+                title: plain ? "Rooms" : FloorGrouping.label(for: group.level),
+                showFooter: group.id == groups.last?.id,
+                onScanRoom: onScanRoom,
+                onScanFloor: onScanFloor,
+                onDelete: onDelete,
+                caption: caption
+            )
+        }
+    }
+}
+
+private struct HomeFloorRoomsSection: View {
+    let homeID: UUID
+    let group: FloorGroup
+    let title: String
+    let showFooter: Bool
+    var onScanRoom: (Int?) -> Void
+    var onScanFloor: (Int?) -> Void
+    var onDelete: (Room) -> Void
+    var caption: (Room) -> String
+
+    var body: some View {
+        Section {
+            ForEach(group.rooms) { room in
+                HomeRoomRow(
+                    homeID: homeID,
+                    room: room,
+                    caption: caption(room),
+                    onDelete: onDelete
+                )
+            }
+            HomeRoomScanButtons(floor: group.level, onScanRoom: onScanRoom, onScanFloor: onScanFloor)
+        } header: {
+            Text(title)
+        } footer: {
+            if showFooter {
+                Text(HomeRoomSectionsCopy.scanHint)
+            }
+        }
+    }
+}
+
+private struct HomeRoomRow: View {
+    let homeID: UUID
+    let room: Room
+    let caption: String
+    var onDelete: (Room) -> Void
+
+    var body: some View {
+        NavigationLink(value: AppRoute.room(home: homeID, room: room.id)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.name)
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondary)
+            }
+        }
+        .swipeActions {
+            Button(role: .destructive) {
+                onDelete(room)
+            } label: {
+                Text("Delete")
+            }
+        }
+    }
+}
+
+private struct HomeRoomScanButtons: View {
+    let floor: Int?
+    var onScanRoom: (Int?) -> Void
+    var onScanFloor: (Int?) -> Void
+
+    var body: some View {
+        if LiDARSupport.canScan {
+            Button {
+                onScanRoom(floor)
+            } label: {
+                Label("Scan a room", systemImage: "viewfinder")
+            }
+            Button {
+                onScanFloor(floor)
+            } label: {
+                Label("Scan the whole floor", systemImage: "square.split.2x2")
+            }
+        }
+    }
+}
+
+private enum HomeRoomSectionsCopy {
+    static let scanHint = "Scan a room locks onto the saved map of this home when one exists, so the new room lands in the same place. Whole floor keeps one camera running through each doorway."
 }

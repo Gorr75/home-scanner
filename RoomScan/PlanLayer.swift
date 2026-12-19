@@ -36,7 +36,7 @@ enum PlanLayers {
 
     /// A dim copy of another storey, drawn under the plan being edited.
     static func ghost(_ rooms: [Room], unified: Bool) -> [PlanLayer] {
-        rooms(rooms, unified: unified).map { layer in
+        Self.rooms(rooms, unified: unified).map { layer in
             var copy = layer
             copy.ghost = true
             return copy
@@ -66,7 +66,7 @@ enum PlanLayers {
             return placed(home, applied)
         }
         if let overview = home.structure?.overviewFloorPlan, !home.coordinatesAreUnified {
-            return overview(overview, name: home.name)
+            return Self.overview(overview, name: home.name)
         }
         return rooms(home.rooms, unified: home.coordinatesAreUnified)
     }

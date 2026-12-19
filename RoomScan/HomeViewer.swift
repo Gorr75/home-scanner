@@ -36,6 +36,17 @@ struct HomeViewer: View {
 
     private var home: Home? { store.home(id: homeID) }
 
+    private var pinRefreshID: String {
+        guard let pins = home?.pins else { return "" }
+        return pins.map { pin in
+            "\(pin.id.uuidString)|\(pin.entityId ?? "")"
+        }.joined(separator: ",")
+    }
+
+    private func deviceKindLabel(_ kind: DeviceKind) -> some View {
+        Label(kind.label, systemImage: kind.symbolName).tag(kind)
+    }
+
     var body: some View {
         CharcoalScreen {
             if let home {
@@ -53,18 +64,7 @@ struct HomeViewer: View {
                         )
                     }
                     viewer(home)
-                    if let selectedFurnitureID, let furniture = home.furnitureItem(id: selectedFurnitureID)?.item {
-                        FurnitureAdjustBar(
-                            title: FurnitureCatalog.item(id: furniture.catalogId)?.name ?? "Furniture",
-                            onCharcoal: true,
-                            onRotate: { delta in mutate { $0.rotateFurniture(id: furniture.id, by: delta) } },
-                            onScale: { factor in mutate { $0.scaleFurniture(id: furniture.id, by: factor) } },
-                            onDelete: {
-                                mutate { $0.removeFurniture(id: furniture.id) }
-                                selectedFurnitureID = nil
-                            }
-                        )
-                    }
+                    furnitureAdjustBar(in: home)
                     if showsPins(home), let pin = home.pins.first(where: { $0.id == selectedPinID }) {
                         selectionBar(pin)
                     }
@@ -82,7 +82,7 @@ struct HomeViewer: View {
                         if PlanLayers.showsDevicePins(home) {
                             Picker("Device type", selection: $placeKind) {
                                 ForEach(DeviceKind.allCases, id: \.self) { kind in
-                                    Label(kind.label, systemImage: kind.symbolName).tag(kind)
+                                    deviceKindLabel(kind)
                                 }
                             }
                             Button(placing ? "Stop placing" : "Place a device") {
@@ -176,7 +176,7 @@ struct HomeViewer: View {
                 }
             }
         }
-        .task(id: home?.pins.map { "\($0.id.uuidString)|\($0.entityId ?? "")" }.joined(separator: ",") ?? "") {
+        .task(id: pinRefreshID) {
             await pinBoard.refresh(pins: home?.pins ?? [])
         }
         .sheet(item: $editor) { pin in
@@ -533,6 +533,23 @@ struct HomeViewer: View {
         mutate { home in
             guard let index = home.rooms.firstIndex(where: { $0.id == roomID }) else { return }
             home.rooms[index].viewpoint = stored
+        }
+    }
+
+    @ViewBuilder
+    private func furnitureAdjustBar(in home: Home) -> some View {
+        if let furnitureID = selectedFurnitureID, let placed = home.furnitureItem(id: furnitureID) {
+            let furniture = placed.item
+            FurnitureAdjustBar(
+                title: FurnitureCatalog.item(id: furniture.catalogId)?.name ?? "Furniture",
+                onCharcoal: true,
+                onRotate: { delta in mutate { $0.rotateFurniture(id: furniture.id, by: delta) } },
+                onScale: { factor in mutate { $0.scaleFurniture(id: furniture.id, by: factor) } },
+                onDelete: {
+                    mutate { $0.removeFurniture(id: furniture.id) }
+                    selectedFurnitureID = nil
+                }
+            )
         }
     }
 

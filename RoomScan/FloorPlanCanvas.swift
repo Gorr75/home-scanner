@@ -651,7 +651,7 @@ struct FloorPlanCanvas: View {
             )
         }
         for segment in markupSegments {
-            stroke(segment.start, segment.end, segment.title)
+            stroke(segment.start, segment.end, title: segment.title)
         }
         if let draftStart {
             let screen = point(projector.screen(x: draftStart.x, z: draftStart.z))
@@ -659,7 +659,7 @@ struct FloorPlanCanvas: View {
             context.fill(Path(ellipseIn: rect), with: .color(accent))
             if let draftEnd {
                 let title = MeasureSnap.label(from: draftStart, to: draftEnd)
-                stroke(draftStart, draftEnd, title)
+                stroke(draftStart, draftEnd, title: title)
             }
         }
         for pin in markupPins {
