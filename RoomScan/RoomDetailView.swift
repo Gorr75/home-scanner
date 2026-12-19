@@ -384,6 +384,8 @@ struct RoomDetailView: View {
             pinLooks: pinBoard.looksByPin(for: pins),
             heatSamples: showHeat ? heatSamples(in: room) : [],
             onCharcoal: true,
+            selectedFurnitureID: selectedFurnitureID,
+            placingFurniture: placingFurniture,
             onSelectPin: { selectedPinID = $0 },
             onMovePin: { id, x, z in move(id, x: x, z: z) },
             onCreate: { x, z in
@@ -399,8 +401,6 @@ struct RoomDetailView: View {
             },
             onSelectOpening: { planEditor.selectedOpeningID = $0 },
             onCommitPlan: { commitPlan(roomID: $0, plan: $1) },
-            selectedFurnitureID: selectedFurnitureID,
-            placingFurniture: placingFurniture,
             onSelectFurniture: { id in
                 selectedFurnitureID = id
                 if id != nil {
