@@ -22,6 +22,7 @@ struct WallTabletView: View {
     @State private var pillPoints: [UUID: CGPoint] = [:]
     @State private var lastInteraction = Date()
     @State private var idle = KioskIdleSnapshot.awake
+    @State private var showWalk = false
     @AppStorage(KioskPreference.idleIntervalKey) private var idleInterval = KioskIdle.defaultInterval
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
 
@@ -70,6 +71,9 @@ struct WallTabletView: View {
             if phase == .reply || phase == .failed || phase == .needsConnection || phase == .idle {
                 Task { await armWakeWord() }
             }
+        }
+        .fullScreenCover(isPresented: $showWalk) {
+            WalkModeView(homeID: homeID, startRoomID: focusedRoomID)
         }
     }
 
@@ -193,6 +197,17 @@ struct WallTabletView: View {
                 }
                 .accessibilityLabel("Leave wall tablet")
                 Spacer()
+                Button {
+                    wake()
+                    showWalk = true
+                } label: {
+                    Image(systemName: "figure.walk")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.chalk.opacity(0.85))
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Walk through")
                 connectionChip
             }
             .padding(.horizontal, 16)

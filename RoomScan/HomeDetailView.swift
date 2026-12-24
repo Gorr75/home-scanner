@@ -24,6 +24,7 @@ struct HomeDetailView: View {
     @State private var pendingPlacements: [DevicePin] = []
     @State private var confirmAutoPlace = false
     @State private var showWallTablet = false
+    @State private var showWalk = false
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -70,6 +71,13 @@ struct HomeDetailView: View {
                             Label("Wall tablet", systemImage: "rectangle.on.rectangle")
                         }
                         .buttonStyle(.plain)
+                        Button {
+                            showWalk = true
+                        } label: {
+                            Label("Walk through", systemImage: "figure.walk")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(home.rooms.isEmpty)
                         NavigationLink(value: AppRoute.inventory(home: home.id, room: nil)) {
                             Label("Inventory", systemImage: "shippingbox")
                         }
@@ -175,6 +183,9 @@ struct HomeDetailView: View {
         }
         .fullScreenCover(isPresented: $showWallTablet) {
             WallTabletView(homeID: homeID)
+        }
+        .fullScreenCover(isPresented: $showWalk) {
+            WalkModeView(homeID: homeID)
         }
         .alert("Low storage", isPresented: storageAlertPresented) {
             Button("Scan anyway") {
