@@ -1,12 +1,19 @@
 import SwiftUI
 import RoomScanCore
+import UIKit
 
 struct WallTabletRoomPanel: View {
     var roomName: String
     var items: [RoomPanelItem]
+    var cameraTitle: String? = nil
+    var cameraEntityId: String? = nil
+    var cameraImage: UIImage? = nil
+    var cameraConnected: Bool = false
+    var cameraFailed: Bool = false
     var onToggle: (UUID) -> Void
     var onBrightness: (UUID, Double) -> Void
     var onWholeHouse: () -> Void
+    var onEnlargeCamera: () -> Void = {}
 
     @State private var draftBrightness: [UUID: Double] = [:]
 
@@ -20,6 +27,16 @@ struct WallTabletRoomPanel: View {
                 Button("Whole house", action: onWholeHouse)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.accentOnCharcoal)
+            }
+            if cameraEntityId != nil {
+                WallTabletCameraThumb(
+                    title: cameraTitle ?? "Camera",
+                    entityId: cameraEntityId,
+                    image: cameraImage,
+                    connected: cameraConnected,
+                    failed: cameraFailed,
+                    onEnlarge: onEnlargeCamera
+                )
             }
             if items.isEmpty {
                 Text("No devices in this room.")
@@ -36,7 +53,7 @@ struct WallTabletRoomPanel: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: 320, maxHeight: 420, alignment: .topLeading)
+        .frame(maxWidth: 320, maxHeight: 540, alignment: .topLeading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
