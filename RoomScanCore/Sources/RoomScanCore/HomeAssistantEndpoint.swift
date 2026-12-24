@@ -134,6 +134,7 @@ public enum HomeAssistantAPI {
     public static let states = "/api/states"
     public static let template = "/api/template"
     public static let integrationHealth = "/api/home_scanner/health"
+    public static let conversationProcess = "/api/conversation/process"
 
     /// Plain-text lines of `entity_id<TAB>area name` for the domains the app can pin.
     public static let areaNameTemplate = """

@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var errorMessage: String?
     @AppStorage(DaylightPreference.enabledKey) private var daylightOn = true
     @AppStorage(KioskPreference.idleIntervalKey) private var kioskIdleInterval = KioskIdle.defaultInterval
+    @AppStorage(AssistPreference.speechPathKey) private var assistSpeechPath = AssistSpeechPath.onDevice.rawValue
+    @AppStorage(AssistPreference.wakeWordKey) private var assistWakeWord = false
 
     var body: some View {
         NavigationStack {
@@ -54,6 +56,17 @@ struct SettingsView: View {
                     Toggle("Daylight by time of day", isOn: $daylightOn)
                 } footer: {
                     Text("The 3D view warms at sunrise and sunset, stays neutral at midday, and dims to blue at night. Home Assistant's sun is used when you are connected. Otherwise the phone clock is used, with sunrise at 06:00 and sunset at 18:00. A slider on the model previews another time. Lights that are on keep their own colour.")
+                }
+                Section {
+                    Picker("Speech", selection: $assistSpeechPath) {
+                        Text(AssistSpeechPath.onDevice.title).tag(AssistSpeechPath.onDevice.rawValue)
+                        Text(AssistSpeechPath.homeAssistant.title).tag(AssistSpeechPath.homeAssistant.rawValue)
+                    }
+                    Toggle("Wake word in wall-tablet mode", isOn: $assistWakeWord)
+                } header: {
+                    Text("Assist")
+                } footer: {
+                    Text(assistFooter)
                 }
                 Section {
                     Picker("Idle dimming", selection: $kioskIdleInterval) {
@@ -104,6 +117,17 @@ struct SettingsView: View {
 
     private var errorPresented: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    private var assistFooter: String {
+        let speech: String
+        if assistSpeechPath == AssistSpeechPath.homeAssistant.rawValue {
+            speech = "Home Assistant speech-to-text uploads audio to the Assist pipeline. Choose On this device to keep the recording here and send only the text."
+        } else {
+            speech = "On this device is the default. Speech becomes text on this iPhone or iPad, and only that text goes to Home Assistant. The recording stays here."
+        }
+        let wake = "Wake word stays off until you turn it on, and it listens only while wall-tablet mode is open. Say Hey Home or Hej hem."
+        return "\(speech) \(wake)"
     }
 
     private func save() {

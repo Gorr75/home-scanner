@@ -145,6 +145,33 @@ public actor HomeAssistantClient: HomeStateProvider {
         return try HomeAssistantDecoding.areaNames(from: response.data)
     }
 
+    /// Sends recognized text to Assist. The body is JSON text; audio is not included.
+    public func processConversation(
+        text: String,
+        language: String? = nil,
+        conversationId: String? = nil
+    ) async throws -> AssistConversationResult {
+        let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else {
+            throw HomeAssistantClientError.httpStatus(400, "Assist needs a sentence.")
+        }
+        var payload: [String: Any] = ["text": spoken]
+        if let language, !language.isEmpty {
+            payload["language"] = language
+        }
+        if let conversationId, !conversationId.isEmpty {
+            payload["conversation_id"] = conversationId
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let response = try await send(
+            path: HomeAssistantAPI.conversationProcess,
+            method: "POST",
+            body: body,
+            contentType: "application/json"
+        )
+        return try AssistConversation.parse(response.data)
+    }
+
     /// `level` is 0...1. Zero turns the light off. Home Assistant receives `brightness` as 1...255.
     public func setBrightness(_ level: Double, entityId: String) async throws -> EntitySnapshot {
         let id = try requireID(entityId)
