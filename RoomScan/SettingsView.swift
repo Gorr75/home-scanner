@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var errorMessage: String?
     @AppStorage(DaylightPreference.enabledKey) private var daylightOn = true
     @AppStorage(KioskPreference.idleIntervalKey) private var kioskIdleInterval = KioskIdle.defaultInterval
+    @AppStorage(WalkPreference.eyeHeightKey) private var walkEyeHeight = WalkCollision.defaultEyeHeight
 
     var body: some View {
         NavigationStack {
@@ -54,6 +55,19 @@ struct SettingsView: View {
                     Toggle("Daylight by time of day", isOn: $daylightOn)
                 } footer: {
                     Text("The 3D view warms at sunrise and sunset, stays neutral at midday, and dims to blue at night. Home Assistant's sun is used when you are connected. Otherwise the phone clock is used, with sunrise at 06:00 and sunset at 18:00. A slider on the model previews another time. Lights that are on keep their own colour.")
+                }
+                Section {
+                    Slider(
+                        value: $walkEyeHeight,
+                        in: WalkCollision.minEyeHeight...WalkCollision.maxEyeHeight,
+                        step: 0.05
+                    )
+                    Text("Eye height \(String(format: "%.2f", walkEyeHeight)) m")
+                        .foregroundStyle(Theme.secondary)
+                } header: {
+                    Text("Walk through")
+                } footer: {
+                    Text("First-person walk uses this camera height. The default is 1.6 m.")
                 }
                 Section {
                     Picker("Idle dimming", selection: $kioskIdleInterval) {

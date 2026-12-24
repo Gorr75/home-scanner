@@ -47,6 +47,7 @@ struct RoomDetailView: View {
     @State private var editingItem: InventoryRoute?
     @State private var showNotes = false
     @State private var showInventoryMarkers = false
+    @State private var showWalk = false
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
     @Environment(\.dismiss) private var dismiss
 
@@ -193,6 +194,9 @@ struct RoomDetailView: View {
             if let compareRoomID {
                 compareSheet(compareRoomID)
             }
+        }
+        .fullScreenCover(isPresented: $showWalk) {
+            WalkModeView(homeID: homeID, startRoomID: roomID)
         }
         .fullScreenCover(isPresented: $rescanning) {
             ScanRoomView(launch: ScanLaunch(
@@ -648,6 +652,7 @@ struct RoomDetailView: View {
                         if page == .devices || page == .objects { page = .model }
                     }
                 }
+                Button("Walk through") { showWalk = true }
                 Button("Notes") { showNotes = true }
                 Button(showInventoryMarkers ? "Hide inventory pins" : "Show inventory pins") {
                     showInventoryMarkers.toggle()
