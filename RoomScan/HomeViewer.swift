@@ -4,9 +4,9 @@ import RoomScanCore
 struct HomeViewer: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
-
     let homeID: UUID
     var showsPlan: Bool
+    @StateObject private var assist = AssistSession()
 
     @State private var selectedPinID: UUID?
     @State private var placing = false
@@ -360,8 +360,18 @@ struct HomeViewer: View {
                     onAnnotatePoint: { point in
                         placeNote(at: point, in: home)
                     },
-                    onSelectMarkup: { selectMarkup($0, in: home) }
+                    onSelectMarkup: { selectMarkup($0, in: home) },
+                    highlightedPinIDs: assist.highlight.pinIDs,
+                    highlightedRoomIDs: assist.highlight.roomIDs
                 )
+                .overlay(alignment: .bottomLeading) {
+                    AssistControl(
+                        session: assist,
+                        pins: home.pins,
+                        refresh: { await pinBoard.refresh(pins: home.pins) }
+                    )
+                    .padding(16)
+                }
                 .overlay(alignment: .top) {
                     if let tint {
                         DaylightScrubber(previewHour: $previewHour, now: timeline.date, tint: tint)

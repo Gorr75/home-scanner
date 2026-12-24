@@ -55,6 +55,9 @@ struct RoomModelView: UIViewRepresentable {
     /// 0 is the raw scan. 1 is the RoomPlan model.
     var modelMix: Double = 1
     var driftHighlight: WallFitHighlight? = nil
+    /// Pins and rooms named by the last Assist reply. Empty leaves the model as it is.
+    var highlightedPinIDs: Set<UUID> = []
+    var highlightedRoomIDs: Set<UUID> = []
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -144,6 +147,7 @@ struct RoomModelView: UIViewRepresentable {
         if let scene = view.scene {
             applyLighting(to: scene, in: view)
             replacePins(in: scene)
+            replaceAssistHighlights(in: scene)
             replaceMarkup(in: scene)
             replaceFurniture(in: scene)
             replaceTextures(in: scene)
@@ -572,7 +576,8 @@ struct RoomModelView: UIViewRepresentable {
             let world = PlanLayers.displayPosition(of: pin, in: layers)
             let root = SCNNode()
             root.name = "pin:\(pin.id.uuidString)"
-            let sphere = SCNSphere(radius: pin.id == selectedPinID ? 0.09 : 0.07)
+            let highlighted = highlightedPinIDs.contains(pin.id)
+            let sphere = SCNSphere(radius: (pin.id == selectedPinID || highlighted) ? 0.09 : 0.07)
             sphere.segmentCount = 18
             let pinColor = color(for: pin)
             let pinMaterial = material(pinColor, roughness: 0.35)
@@ -584,6 +589,9 @@ struct RoomModelView: UIViewRepresentable {
                 if daylight != nil {
                     pinMaterial.emission.intensity = CGFloat(1 + 1.4 * (1 - lighting.key))
                 }
+            } else if highlighted {
+                pinMaterial.emission.contents = UIColor(Theme.accentOnCharcoal)
+                pinMaterial.lightingModel = .constant
             } else if pin.id == selectedPinID {
                 pinMaterial.emission.contents = UIColor(white: 0.4, alpha: 1)
             } else if daylight != nil, lighting.key < 0.35 {
@@ -614,6 +622,33 @@ struct RoomModelView: UIViewRepresentable {
                 root.addChildNode(stemNode)
             }
             scene.rootNode.addChildNode(root)
+        }
+    }
+
+    private func replaceAssistHighlights(in scene: SCNScene) {
+        scene.rootNode.childNodes
+            .filter { $0.name?.hasPrefix("assist-room:") == true }
+            .forEach { $0.removeFromParentNode() }
+        guard !highlightedRoomIDs.isEmpty else { return }
+        for layer in layers where highlightedRoomIDs.contains(layer.id) {
+            for floor in layer.plan.floors where floor.corners.count >= 3 {
+                let path = UIBezierPath()
+                let first = floor.corners[0]
+                path.move(to: CGPoint(x: first.x + layer.offset.x, y: -(first.z + layer.offset.z)))
+                for corner in floor.corners.dropFirst() {
+                    path.addLine(to: CGPoint(x: corner.x + layer.offset.x, y: -(corner.z + layer.offset.z)))
+                }
+                path.close()
+                let shape = SCNShape(path: path, extrusionDepth: 0.03)
+                let glow = material(UIColor(Theme.accentOnCharcoal).withAlphaComponent(0.38), roughness: 1, alpha: 0.38)
+                glow.lightingModel = .constant
+                shape.materials = [glow]
+                let node = SCNNode(geometry: shape)
+                node.name = "assist-room:\(layer.id.uuidString)"
+                node.eulerAngles.x = -.pi / 2
+                node.position.y = Float(layer.offset.y) + 0.01
+                scene.rootNode.addChildNode(node)
+            }
         }
     }
 

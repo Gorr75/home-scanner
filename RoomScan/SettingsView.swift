@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(DaylightPreference.enabledKey) private var daylightOn = true
     @AppStorage(KioskPreference.idleIntervalKey) private var kioskIdleInterval = KioskIdle.defaultInterval
     @AppStorage(WalkPreference.eyeHeightKey) private var walkEyeHeight = WalkCollision.defaultEyeHeight
+    @AppStorage(AssistPreference.speechPathKey) private var assistSpeechPath = AssistSpeechPath.onDevice.rawValue
+    @AppStorage(AssistPreference.wakeWordKey) private var assistWakeWord = false
 
     var body: some View {
         NavigationStack {
@@ -70,6 +72,17 @@ struct SettingsView: View {
                     Text("First-person walk uses this camera height. The default is 1.6 m.")
                 }
                 Section {
+                    Picker("Speech", selection: $assistSpeechPath) {
+                        Text(AssistSpeechPath.onDevice.title).tag(AssistSpeechPath.onDevice.rawValue)
+                        Text(AssistSpeechPath.homeAssistant.title).tag(AssistSpeechPath.homeAssistant.rawValue)
+                    }
+                    Toggle("Wake word in wall-tablet mode", isOn: $assistWakeWord)
+                } header: {
+                    Text("Assist")
+                } footer: {
+                    Text(assistFooter)
+                }
+                Section {
                     Picker("Idle dimming", selection: $kioskIdleInterval) {
                         Text("30 seconds").tag(TimeInterval(30))
                         Text("1 minute").tag(TimeInterval(60))
@@ -118,6 +131,17 @@ struct SettingsView: View {
 
     private var errorPresented: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    private var assistFooter: String {
+        let speech: String
+        if assistSpeechPath == AssistSpeechPath.homeAssistant.rawValue {
+            speech = "Home Assistant speech-to-text uploads audio to the Assist pipeline. Choose On this device to keep the recording here and send only the text."
+        } else {
+            speech = "On this device is the default. Speech becomes text on this iPhone or iPad, and only that text goes to Home Assistant. The recording stays here."
+        }
+        let wake = "Wake word stays off until you turn it on, and it listens only while wall-tablet mode is open. Say Hey Home or Hej hem."
+        return "\(speech) \(wake)"
     }
 
     private func save() {

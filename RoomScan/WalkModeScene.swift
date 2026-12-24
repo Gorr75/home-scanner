@@ -6,7 +6,7 @@ import UIKit
 
 /// Shared input for the first-person SceneKit view. Joystick and look write here;
 /// the renderer reads it each frame.
-final class WalkControls {
+final class WalkControls: @unchecked Sendable {
     var moveX: Double = 0
     var moveY: Double = 0
     var lookDX: Double = 0
