@@ -6,7 +6,7 @@ Phone upload to Home Assistant is live. The app reads entity state over REST and
 
 The main purpose is exporting rooms and layouts to Home Assistant. The app stays fully useful on its own. Scanning, measuring, annotations, inventory, editing, furniture, walkthrough, and checklists work with no Home Assistant connection. Home Assistant adds live state, device control, and the Lovelace dashboard on top. Maintenance checklists export to Home Assistant to-dos when the phone is connected, and they work as in-app reminders otherwise.
 
-The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, and the v0.5 plan editor are in the app. Sweet Home 3D export is deferred. Next, Next batch, After that, and Later follow.
+The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, the v0.5 plan editor, and wall-tablet Phase 1 are in the app. Sweet Home 3D export is deferred. Next, Next batch, After that, Later, and Engineering follow.
 
 ## Now
 
@@ -65,11 +65,11 @@ In this order:
 
 ## Next batch
 
-Two features for the wall. Both are optional. A home with no Home Assistant connection keeps the model, the pins, and every tool that already works on the device.
+Wall-tablet Phase 1 is in the app. Next on the wall, in this order: Phase 2, a first-person walkthrough, and Assist. All three are optional. A home with no Home Assistant connection keeps the model, the pins, and every tool that already works on the device.
 
-The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a WebKit view, running on Home Assistant, with voice activation ([Jarrad Grigg, 13 Dec 2026](https://x.com/jarradgrigg/status/2132039077658853573)). A wall-mounted iPad demo adds the spatial presentation: floating room pills, a fly-in that opens a room, glass controls, live cameras, weather, and a bottom overlay bar ([Jay Hickey, 23 Dec 2026](https://x.com/jayhickey/status/2135873544299172211)). Home Scanner keeps the viewers it has. The iPad stays on SceneKit. The Lovelace card stays on `<model-viewer>` (three.js). This batch is the always-on whole-house presentation and Assist, on top of those.
+The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a WebKit view, running on Home Assistant, with voice activation ([Jarrad Grigg, 13 Dec 2026](https://x.com/jarradgrigg/status/2132039077658853573)). A wall-mounted iPad demo adds the spatial presentation: floating room pills, a fly-in that opens a room, glass controls, live cameras, weather, and a bottom overlay bar ([Jay Hickey, 23 Dec 2026](https://x.com/jayhickey/status/2135873544299172211)). A family-app 3D dashboard adds peel-back floors, room zoom, a first-person Walk-Around, live device pins, and a sky synced to local weather ([Tyler Scott, 24 Dec 2026](https://x.com/TylerScott4499/status/2136110396948013404)). Home Scanner keeps the viewers it has. The iPad stays on SceneKit. The Lovelace card stays on `<model-viewer>` (three.js). This batch is the always-on whole-house presentation, the walkthrough, and Assist, on top of those.
 
-1. **Wall-tablet mode.**
+1. **Wall-tablet mode.** Phase 1 is in the app. Phase 2 is next.
 
    **Goal.** An iPad on the wall, and the Lovelace card on a panel dashboard, stay on a full-screen view of the whole house. Compact pills over rooms show live state. A tap on a room or a pill flies the camera in, and a translucent panel holds that room's controls. A tap on a light, a switch, or a fan toggles it.
 
@@ -81,33 +81,35 @@ The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a 
    - **Room focus.** Tap a room or its pill and the camera flies to that room, using its saved viewpoint when it has one. Unselected rooms and floors dim. The roof and the exterior walls of the focused room cut away so the interior reads cleanly. Tap the room again, or the control at the edge, and the camera returns to the whole house. The card uses the room list it already shows.
    - **Room-contextual glass panel.** Detailed controls appear in a translucent panel only while the camera is in a room: light and switch toggles, door, window, and lock state, thermostat and climate, and energy or battery stats. Phase 2 adds a live camera thumbnail when a camera entity is linked to that room. Leaving the room dismisses the panel.
    - **Live camera feeds and event zoom.** A Home Assistant event or alert (front-door motion, doorbell, gate, or a package notification) flies the camera to that zone and surfaces its live camera thumbnail and lock or door state. The feed is a Home Assistant camera entity. With no connection this path stays idle.
-   - **Ambient HUD, weather, and bottom overlay bar.** A corner HUD shows the time, the current weather, and the next calendar item when those Home Assistant entities are connected. Dynamic weather sits on top of the existing `sun.sun` daylight tint: rain over the 3D scene when the weather entity reports it. A compact bottom icon bar opens full-screen overlays for cameras, climate, lights, lists or checklists, and media, and closing an overlay returns to the 3D home.
+   - **Ambient HUD, weather sky, and bottom overlay bar.** A corner HUD shows the time, the current weather, and the next calendar item when those Home Assistant entities are connected. The weather sky sits on top of the existing `sun.sun` daylight tint: day, dusk, and a starry night from `sun.sun`, plus rain and snow when the weather entity reports them. With no connection the sky follows the device clock. A compact bottom icon bar opens full-screen overlays for cameras, climate, lights, lists or checklists, and media, and closing an overlay returns to the 3D home.
    - **Idle dimming.** After a quiet interval the screen dims. A tap restores the picture. While the picture is dim, the view stops drawing new frames.
    - **Burn-in protection.** While dimmed, the picture shifts a few pixels on a slow cycle and stays at the lower brightness. The shift moves static pin labels off the same pixels and leaves the house readable.
    - **Auto-reconnect.** Live pins go through `HomeStateProvider`. `PinBoard` already polls every eight seconds and subscribes to `state_changed`. Today the socket stops after an error and the poll keeps the pins current. In this mode the view stays up, starts the socket again after it drops, and keeps that poll running. The token stays in the Keychain. A small status on the picture shows the connection.
    - **Kiosk notes.** Guided Access, and Single App Mode on a supervised iPad, stay iOS settings. Settings in the app records the steps: turn Guided Access on, hide the status bar, and set Auto-Lock to Never. On Home Assistant the dashboard view is a panel (`panel: true`) whose only card is `custom:home-scanner-card`, so the house fills the browser. The card uses the dashboard session. The long-lived token stays on the phone.
    - **Older iPads.** The kiosk draws the measured `model.glb` and the plan mesh. It leaves the per-room RoomPlan USDZ and the photo textures for the room screen. Pin updates follow the existing poll. Photo plates stay off in this mode. The bar: an iPad that can run the app and has no LiDAR still accepts a pin tap while the camera is moving, and a dimmed screen draws nothing until the next tap.
-   - **Standalone.** With no base URL and no token, the kiosk shows the house, the mock pin states (`MockHomeStateProvider`), and the room panel from those mocks. The HUD, weather effects, live cameras, event zoom, and calendar stay off. Scanning, measuring, the plan editor, and the rest of the app stay as they are.
+   - **Standalone.** With no base URL and no token, the kiosk shows the house, the mock pin states (`MockHomeStateProvider`), and the room panel from those mocks. The HUD, live cameras, event zoom, and calendar stay off. The weather sky follows the device clock: day, dusk, and a starry night. Rain and snow stay off until a weather entity is connected. Scanning, measuring, the plan editor, and the rest of the app stay as they are.
 
    **Phasing.**
 
-   - **Phase 1.** Whole-house full-screen kiosk, floating status pills, smooth room focus with dimming and the contextual room panel, idle dimming and burn-in shift, auto-reconnect, and the standalone fallback.
-   - **Phase 2.** Live camera feeds and event zoom, the ambient HUD and weather effects, and the bottom overlay bar.
+   - **Phase 1.** Done. Whole-house full-screen kiosk, floating status pills, smooth room focus with dimming and the contextual room panel, idle dimming and burn-in shift, auto-reconnect, and the standalone fallback.
+   - **Phase 2.** Live camera feeds and event zoom, the ambient HUD and weather sky, and the bottom overlay bar.
 
    **Acceptance.**
 
    - Two or more rooms on two floors open as one house, on the iPad and in the card's panel view. Each pin sits in the room it was placed in.
    - A pin with an `entity_id` shows the live snapshot from `HomeStateProvider`. Tapping a light, a switch, or a fan toggles it. A pin with no `entity_id` still draws, and a tap selects it on the device.
    - On the whole-house view, a room with a linked light, temperature, or battery pin shows a compact pill. Tapping the room or the pill flies the camera in, dims the rest of the house, and cuts away the roof and exterior walls of that room. The glass panel then shows that room's controls. Leaving the room restores the whole house and hides the panel.
-   - With no base URL and no token, the kiosk shows the house and the mock pin states. Phase 1 still runs. Scanning, measuring, the plan editor, and the rest of the app stay as they are.
+   - With no base URL and no token, the kiosk shows the house and the mock pin states. Phase 1 runs. The weather sky follows the device clock. Scanning, measuring, the plan editor, and the rest of the app stay as they are.
    - After the idle interval the screen dims and the picture drifts. A tap restores brightness and position.
    - When the network drops and returns, live state comes back on the same screen. The poll covers the gap, and the socket starts again.
    - The panel card reads the uploaded `layout.json` and `model.glb` for that home. Toggles use the dashboard session.
-   - Phase 2, when a connection is present: a linked camera shows a thumbnail in the room panel; a doorbell, motion, gate, or package event focuses that zone; the HUD shows time, weather, and the next calendar item when those entities exist; rain draws over the scene when the weather entity reports it; each bottom-bar overlay opens and closes on the 3D home. With no connection, those overlays stay off.
+   - Phase 2, when a connection is present: a linked camera shows a thumbnail in the room panel; a doorbell, motion, gate, or package event focuses that zone; the HUD shows time, weather, and the next calendar item when those entities exist; the sky shows day, dusk, a starry night, rain, or snow from the weather entity and `sun.sun`; each bottom-bar overlay opens and closes on the 3D home. With no connection, those overlays stay off, and the sky follows the device clock.
 
-   **Depends on.** Device pins with an optional `entity_id`. `HomeStateProvider` (`MockHomeStateProvider` on device, `HomeAssistantClient` for REST, the WebSocket, and toggle). `PinBoard`'s poll and `state_changed` subscription. The `roomscan.home` JSON export and the upload that writes `layout.json` and `model.glb`. The Lovelace card in `web/home-scanner-card/`, which already places pins from that JSON and toggles from `entity_id`. The stored room alignment, the `floor` index, and the dollhouse that already stacks storeys in SceneKit. Saved viewpoints from v0.4. Sensor pins for temperature and battery. Phase 2 also reads optional camera `entity_id`s, the weather entity, a calendar entity, and the existing `sun.sun` daylight tint. Camera streams use the dashboard session on the card and the Keychain token on the iPad. The upload contract stays `layout.json` and `model.glb`.
+   **Depends on.** Device pins with an optional `entity_id`. `HomeStateProvider` (`MockHomeStateProvider` on device, `HomeAssistantClient` for REST, the WebSocket, and toggle). `PinBoard`'s poll and `state_changed` subscription. The `roomscan.home` JSON export and the upload that writes `layout.json` and `model.glb`. The Lovelace card in `web/home-scanner-card/`, which already places pins from that JSON and toggles from `entity_id`. The stored room alignment, the `floor` index, and the dollhouse that already stacks storeys in SceneKit. Saved viewpoints from v0.4. Sensor pins for temperature and battery. Phase 2 also reads optional camera `entity_id`s, the weather entity, a calendar entity, and the existing `sun.sun` daylight tint. The weather sky uses that weather entity and `sun.sun`, and the device clock when the app is standalone. Camera streams use the dashboard session on the card and the Keychain token on the iPad. The upload contract stays `layout.json` and `model.glb`.
 
-2. **Voice control through Home Assistant Assist.**
+2. **First-person walkthrough.** Walk the home at eye height. An on-screen joystick moves the camera, and a drag looks around. The camera collides with walls and walks through doors. A control switches floors. The view opens from the home and from wall-tablet mode. Live pins stay tappable while walking. A recorded camera path remains an option. The same view belongs on a tablet.
+
+3. **Voice control through Home Assistant Assist.**
 
    **Goal.** Push-to-talk, or a wake word, in the app and in wall-tablet mode sends speech to Home Assistant Assist. The 3D view highlights the devices and the rooms the reply names.
 
@@ -133,10 +135,9 @@ The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a 
 
 In this order:
 
-6. **First-person walkthrough.** Walk the home at eye height, or follow a recorded camera path. The same view belongs on a tablet.
-7. **Maintenance checklists.** A checklist is tied to a room or an item. It exports to Home Assistant to-dos when the phone is connected, and it works as an in-app reminder otherwise.
-8. **Renovation calculator.** Paint, flooring, and wallpaper quantities come from the measured surfaces, with a rough cost estimate.
-9. **Ceiling height, areas, and heat loss.** Each room records its ceiling height and its wall and window areas, with a rough heat-loss estimate. The figures stay on the room. When the phone is connected, that estimate can feed Home Assistant energy and heating.
+6. **Maintenance checklists.** A checklist is tied to a room or an item. It exports to Home Assistant to-dos when the phone is connected, and it works as an in-app reminder otherwise.
+7. **Renovation calculator.** Paint, flooring, and wallpaper quantities come from the measured surfaces, with a rough cost estimate.
+8. **Ceiling height, areas, and heat loss.** Each room records its ceiling height and its wall and window areas, with a rough heat-loss estimate. The figures stay on the room. When the phone is connected, that estimate can feed Home Assistant energy and heating.
 
 ## Later
 
@@ -150,6 +151,12 @@ These need another navigation model, a heavier renderer, or another device.
 - **Ray tracing on capable devices, and export of a scene image.** The photo-real card needs stills, and a high-quality renderer is how those plates and a shareable picture get made.
 - **Outdoor site plan.** A yard or facade stays a separate source: an ARKit mesh plus a drone or aerial photo as an underlay. The design is in [docs/roadmap.md](docs/roadmap.md).
 
+## Engineering
+
+Deferred by the owner until later.
+
+- **Claude GitHub review.** Add `.github/workflows/claude.yml` using `anthropics/claude-code-action@v1` and a `CLAUDE_CODE_OAUTH_TOKEN` repo secret, the same setup as Gorr75/mvt. Then run a full `@claude` audit of `RoomScan/`, `RoomScanCore`, `ha/`, and `web/`.
+
 ## Where this list came from
 
 The groups come from products that already sit next to Home Assistant, from phone scanners and floor-plan apps, and from a hand-drawn plan editor:
@@ -162,6 +169,7 @@ The groups come from products that already sit next to Home Assistant, from phon
 - The public plan-editor demo from 0xProbability (House Control on X): rooms drawn as boxes with handles, snap guides, and openings that slide along a wall. That pattern is geometry only. Device control stays with the Home Assistant work above.
 - [Jarrad Grigg's kitchen-bench iPad](https://x.com/jarradgrigg/status/2132039077658853573) (13 Dec 2026): SwiftUI, a three.js house in a WebKit view, Home Assistant under it, and voice activation. Wall-tablet mode and Assist voice control in Next batch come from that. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
 - [Jay Hickey's wall-mounted iPad](https://x.com/jayhickey/status/2135873544299172211) (23 Dec 2026): floating room pills, a fly-in that opens a room, glass controls, live cameras, porch events, weather, a calendar, and a bottom overlay bar. Wall-tablet mode in Next batch takes those spatial patterns. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card. A floor plan plus photos as a scan fallback is under Later.
+- [Tyler Scott's family-app 3D dashboard](https://x.com/TylerScott4499/status/2136110396948013404) (24 Dec 2026): peel-back floors, room zoom, first-person Walk-Around mode, live device pins, and a sky synced to local weather (day, dusk, starry night, rain, snow). First-person walkthrough and the Phase 2 weather sky in Next batch take those. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
 
 ## What we keep
 
