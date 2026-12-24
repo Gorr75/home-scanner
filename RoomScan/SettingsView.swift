@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var errorMessage: String?
     @AppStorage(DaylightPreference.enabledKey) private var daylightOn = true
+    @AppStorage(KioskPreference.idleIntervalKey) private var kioskIdleInterval = KioskIdle.defaultInterval
 
     var body: some View {
         NavigationStack {
@@ -53,6 +54,26 @@ struct SettingsView: View {
                     Toggle("Daylight by time of day", isOn: $daylightOn)
                 } footer: {
                     Text("The 3D view warms at sunrise and sunset, stays neutral at midday, and dims to blue at night. Home Assistant's sun is used when you are connected. Otherwise the phone clock is used, with sunrise at 06:00 and sunset at 18:00. A slider on the model previews another time. Lights that are on keep their own colour.")
+                }
+                Section {
+                    Picker("Idle dimming", selection: $kioskIdleInterval) {
+                        Text("30 seconds").tag(TimeInterval(30))
+                        Text("1 minute").tag(TimeInterval(60))
+                        Text("2 minutes").tag(TimeInterval(120))
+                        Text("5 minutes").tag(TimeInterval(300))
+                    }
+                } header: {
+                    Text("Wall tablet")
+                } footer: {
+                    Text("After this quiet interval the wall-tablet picture dims, pauses new frames, and shifts a few points so labels do not sit on the same pixels. A tap restores brightness and position.")
+                }
+                Section {
+                    Text("Turn on Guided Access in iOS Settings, then start it from the wall-tablet screen. Hide the status bar, and set Auto-Lock to Never so the iPad stays on the house. Single App Mode on a supervised iPad does the same job.")
+                    Text("On Home Assistant, make a panel dashboard (`panel: true`) whose only card is `custom:home-scanner-card`. The card uses the dashboard session. The long-lived token stays in the Keychain on this device.")
+                } header: {
+                    Text("Wall-tablet / Kiosk setup")
+                } footer: {
+                    Text("Guided Access and Auto-Lock stay iOS settings. Wall-tablet mode hides the status bar while it is open. With no Home Assistant URL or token, the kiosk still shows the house and the sample pin states.")
                 }
             }
             .scrollContentBackground(.hidden)

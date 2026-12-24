@@ -18,6 +18,8 @@ final class PinBoard {
     private(set) var lastError: String?
     private(set) var isLive = false
     private(set) var socketConnected = false
+    private(set) var reconnecting = false
+    @ObservationIgnored private var reconnect = SocketReconnectMachine()
 
     init(provider: any HomeStateProvider = MockHomeStateProvider()) {
         self.provider = provider
@@ -32,6 +34,8 @@ final class PinBoard {
         self.endpoint = endpoint
         isLive = live
         socketConnected = false
+        reconnecting = false
+        reconnect = SocketReconnectMachine()
         snapshots = [:]
         sun = nil
         lastError = nil
@@ -114,7 +118,18 @@ final class PinBoard {
         snapshots[snapshot.entityId] = snapshot
         lastError = nil
         socketConnected = true
+        reconnecting = false
+        reconnect.markConnected()
         updateBanner(hasLinks: true)
+    }
+
+    /// Tiny kiosk label. Sample data when Home Assistant is not configured.
+    var connectionStatus: KioskConnectionStatus {
+        if !isLive { return .mock }
+        if socketConnected { return .live }
+        if reconnecting { return .reconnecting }
+        if lastError != nil { return .polling }
+        return .connecting
     }
 
     func captions(for pins: [DevicePin]) -> [UUID: String] {
@@ -176,25 +191,64 @@ final class PinBoard {
     }
 
     private func runSocket(_ endpoint: HomeAssistantEndpoint) async {
-        let stream = HomeAssistantEventStream(endpoint: endpoint)
-        do {
-            for try await update in stream.updates() {
-                switch update {
-                case .ready:
-                    self.socketConnected = true
-                    self.updateBanner(hasLinks: true)
-                case .state(let snapshot):
-                    self.apply(snapshot)
+        reconnect = SocketReconnectMachine()
+        reconnect.start()
+        while !Task.isCancelled {
+            let stream = HomeAssistantEventStream(endpoint: endpoint)
+            do {
+                for try await update in stream.updates() {
+                    switch update {
+                    case .ready:
+                        self.socketConnected = true
+                        self.reconnecting = false
+                        self.reconnect.markConnected()
+                        self.updateBanner(hasLinks: true)
+                    case .dropped:
+                        self.socketConnected = false
+                        self.reconnecting = true
+                        _ = self.reconnect.markDropped()
+                        self.updateBanner(hasLinks: !linkedIDs(in: watched).isEmpty)
+                    case .state(let snapshot):
+                        self.apply(snapshot)
+                    }
                 }
+                if Task.isCancelled { return }
+                // The stream finished without an auth failure. Start it again after backoff.
+                socketConnected = false
+                reconnecting = true
+                let delay = reconnect.markDropped()
+                updateBanner(hasLinks: !linkedIDs(in: watched).isEmpty)
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                reconnect.markRetryDue()
+            } catch is CancellationError {
+                reconnect.cancel()
+                return
+            } catch let error as HomeAssistantClientError where error == .unauthorized {
+                reconnect.markUnauthorized()
+                socketConnected = false
+                reconnecting = false
+                lastError = error.localizedDescription
+                updateBanner(hasLinks: !linkedIDs(in: watched).isEmpty)
+                return
+            } catch {
+                if Task.isCancelled {
+                    reconnect.cancel()
+                    return
+                }
+                socketConnected = false
+                reconnecting = true
+                lastError = error.localizedDescription
+                let delay = reconnect.markDropped()
+                updateBanner(hasLinks: !linkedIDs(in: watched).isEmpty)
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                } catch {
+                    return
+                }
+                reconnect.markRetryDue()
             }
-        } catch is CancellationError {
-            return
-        } catch {
-            if Task.isCancelled { return }
-            socketConnected = false
-            lastError = error.localizedDescription
-            updateBanner(hasLinks: !linkedIDs(in: watched).isEmpty)
         }
+        reconnect.cancel()
     }
 
     private func updateBanner(hasLinks: Bool) {
@@ -208,6 +262,10 @@ final class PinBoard {
         }
         if socketConnected {
             banner = "Live from Home Assistant."
+            return
+        }
+        if reconnecting {
+            banner = "Home Assistant disconnected. Trying the live socket again. States still refresh every few seconds."
             return
         }
         banner = "Home Assistant states refresh every few seconds."
