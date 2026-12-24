@@ -59,6 +59,22 @@ enum PlanLayers {
         [PlanLayer(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID(), name: name, plan: plan, offset: .zero, tintIndex: 0)]
     }
 
+    /// Whole-house kiosk layers: alignment, stacked storeys, unassigned rooms on the ground floor.
+    static func kiosk(_ home: Home) -> [PlanLayer] {
+        WallTabletLayout.poses(for: home).enumerated().map { index, pose in
+            PlanLayer(
+                id: pose.roomId,
+                name: pose.name,
+                plan: pose.plan,
+                offset: pose.offset,
+                tintIndex: index,
+                furniture: pose.furniture,
+                flooring: pose.flooring,
+                placement: pose.placement
+            )
+        }
+    }
+
     /// The floor the viewer should draw. Placements from the align step win over the raw shell.
     static func forHome(_ home: Home) -> [PlanLayer] {
         let applied = RoomAlignment.applied(to: home)

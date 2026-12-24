@@ -5,6 +5,7 @@ import FoundationNetworking
 
 public enum HomeAssistantStreamUpdate: Sendable {
     case ready
+    case dropped
     case state(EntitySnapshot)
 }
 
@@ -75,7 +76,7 @@ public enum HomeAssistantSocketCodec {
 }
 
 /// WebSocket `/api/websocket` subscription for `state_changed`.
-/// Reconnects until the token is rejected or the task is cancelled.
+/// Reconnects with exponential backoff until the token is rejected or the task is cancelled.
 public final class HomeAssistantEventStream: @unchecked Sendable {
     private let endpoint: HomeAssistantEndpoint
     private let session: URLSession
@@ -91,6 +92,7 @@ public final class HomeAssistantEventStream: @unchecked Sendable {
                 do {
                     try await self.run(
                         onReady: { continuation.yield(.ready) },
+                        onDropped: { continuation.yield(.dropped) },
                         onState: { continuation.yield(.state($0)) }
                     )
                     continuation.finish()
@@ -106,22 +108,43 @@ public final class HomeAssistantEventStream: @unchecked Sendable {
 
     public func run(
         onReady: @escaping @Sendable () -> Void = {},
+        onDropped: @escaping @Sendable () -> Void = {},
         onState: @escaping @Sendable (EntitySnapshot) -> Void
     ) async throws {
+        let box = ReconnectBox()
+        box.machine.start()
         while !Task.isCancelled {
             do {
-                try await connectOnce(onReady: onReady, onState: onState)
+                try await connectOnce(onReady: {
+                    box.machine.markConnected()
+                    onReady()
+                }, onState: onState)
+                if Task.isCancelled { return }
+                let delay = box.machine.markDropped()
+                onDropped()
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                box.machine.markRetryDue()
             } catch is CancellationError {
+                box.machine.cancel()
                 return
             } catch let error as URLError where error.code == .cancelled {
+                box.machine.cancel()
                 return
             } catch let error as HomeAssistantClientError where error == .unauthorized {
+                box.machine.markUnauthorized()
                 throw error
             } catch {
-                if Task.isCancelled { return }
-                try await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled {
+                    box.machine.cancel()
+                    return
+                }
+                let delay = box.machine.markDropped()
+                onDropped()
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                box.machine.markRetryDue()
             }
         }
+        box.machine.cancel()
     }
 
     private func connectOnce(
@@ -185,4 +208,9 @@ public final class HomeAssistantEventStream: @unchecked Sendable {
             return .ignored
         }
     }
+}
+
+/// Holds the reconnect machine so the socket callback can mark a live session.
+private final class ReconnectBox: @unchecked Sendable {
+    var machine = SocketReconnectMachine()
 }

@@ -23,6 +23,7 @@ struct HomeDetailView: View {
     @State private var uploadedMessage = ""
     @State private var pendingPlacements: [DevicePin] = []
     @State private var confirmAutoPlace = false
+    @State private var showWallTablet = false
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -63,6 +64,12 @@ struct HomeDetailView: View {
                         NavigationLink(value: AppRoute.plan(home.id)) {
                             Label("Floor plan", systemImage: "square.split.bottomrightquarter")
                         }
+                        Button {
+                            showWallTablet = true
+                        } label: {
+                            Label("Wall tablet", systemImage: "rectangle.on.rectangle")
+                        }
+                        .buttonStyle(.plain)
                         NavigationLink(value: AppRoute.inventory(home: home.id, room: nil)) {
                             Label("Inventory", systemImage: "shippingbox")
                         }
@@ -165,6 +172,9 @@ struct HomeDetailView: View {
         .toolbar { toolbar }
         .fullScreenCover(item: $scanning) { launch in
             ScanRoomView(launch: launch) { scanning = nil }
+        }
+        .fullScreenCover(isPresented: $showWallTablet) {
+            WallTabletView(homeID: homeID)
         }
         .alert("Low storage", isPresented: storageAlertPresented) {
             Button("Scan anyway") {
