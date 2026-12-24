@@ -106,12 +106,39 @@ public struct HomeAssistantEndpoint: Equatable, Sendable {
         return components.url
     }
 
+    /// Same origin and path encoding as `url(path:)`, with a query string for calendar windows.
+    public func url(path: String, queryItems: [URLQueryItem]) -> URL? {
+        guard let base = url(path: path) else { return nil }
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        return components.url
+    }
+
     public func request(path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil) -> URLRequest? {
-        guard let url = url(path: path) else { return nil }
+        request(path: path, queryItems: [], method: method, body: body, contentType: contentType, accept: "application/json")
+    }
+
+    public func request(
+        path: String,
+        queryItems: [URLQueryItem],
+        method: String = "GET",
+        body: Data? = nil,
+        contentType: String? = nil,
+        accept: String = "application/json"
+    ) -> URLRequest? {
+        let resolved: URL?
+        if queryItems.isEmpty {
+            resolved = url(path: path)
+        } else {
+            resolved = url(path: path, queryItems: queryItems)
+        }
+        guard let url = resolved else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         if let contentType {
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
@@ -150,6 +177,16 @@ public enum HomeAssistantAPI {
 
     public static func service(domain: String, action: String) -> String {
         "/api/services/\(domain)/\(action)"
+    }
+
+    /// Still image for a `camera.*` entity. Authorized with the same Bearer token as REST.
+    public static func cameraProxy(_ entityId: String) -> String {
+        "/api/camera_proxy/\(entityId)"
+    }
+
+    /// Calendar events. Query `start` and `end` as ISO-8601 timestamps.
+    public static func calendarEvents(_ entityId: String) -> String {
+        "/api/calendars/\(entityId)"
     }
 }
 

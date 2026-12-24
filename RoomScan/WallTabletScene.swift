@@ -16,6 +16,7 @@ struct WallTabletSceneView: UIViewRepresentable {
     var cameraToken: Int
     var renderingPaused: Bool
     var daylight: DaylightTint?
+    var sky: WeatherSkyLook = .idleDay
     var onSelectRoom: (UUID?) -> Void
     var onTogglePin: (UUID) -> Void
     var onProjectPills: ([UUID: CGPoint]) -> Void
@@ -61,6 +62,7 @@ struct WallTabletSceneView: UIViewRepresentable {
         }
         if let scene = view.scene {
             applyLighting(to: scene, in: view)
+            applySky(to: scene, in: view)
             replacePins(in: scene)
             applyFocus(in: scene)
             replaceAssistHighlights(in: scene)
@@ -96,6 +98,133 @@ struct WallTabletSceneView: UIViewRepresentable {
         let fill = lightNode(named: "daylight-fill", type: .ambient, in: scene)
         fill.light?.color = DaylightPaint.color(tint)
         fill.light?.intensity = CGFloat(700 * tint.fill)
+    }
+
+    private func applySky(to scene: SCNScene, in view: SCNView) {
+        if sky.duskGradient {
+            let image = Self.duskGradientImage()
+            view.backgroundColor = UIColor(red: 0.18, green: 0.10, blue: 0.12, alpha: 1)
+            scene.background.contents = image
+        } else if sky.showsStars {
+            let night = UIColor(red: 0.04, green: 0.05, blue: 0.10, alpha: 1)
+            view.backgroundColor = night
+            scene.background.contents = night
+        } else if sky.showsRain {
+            let rain = UIColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 1)
+            view.backgroundColor = rain
+            scene.background.contents = rain
+        } else if sky.showsSnow {
+            let snow = UIColor(red: 0.16, green: 0.18, blue: 0.22, alpha: 1)
+            view.backgroundColor = snow
+            scene.background.contents = snow
+        }
+
+        setStars(visible: sky.showsStars, in: scene)
+        setPrecipitation(
+            named: "kiosk-rain",
+            visible: sky.showsRain,
+            active: sky.particlesActive,
+            snow: false,
+            in: scene
+        )
+        setPrecipitation(
+            named: "kiosk-snow",
+            visible: sky.showsSnow,
+            active: sky.particlesActive,
+            snow: true,
+            in: scene
+        )
+    }
+
+    private func setStars(visible: Bool, in scene: SCNScene) {
+        if let existing = scene.rootNode.childNode(withName: "kiosk-stars", recursively: false) {
+            existing.isHidden = !visible
+            return
+        }
+        guard visible else { return }
+        let root = SCNNode()
+        root.name = "kiosk-stars"
+        for index in 0..<48 {
+            let sphere = SCNSphere(radius: 0.035)
+            sphere.segmentCount = 4
+            let material = SCNMaterial()
+            material.diffuse.contents = UIColor.white
+            material.emission.contents = UIColor.white
+            material.lightingModel = .constant
+            sphere.materials = [material]
+            let node = SCNNode(geometry: sphere)
+            let angle = Float(index) * 0.73
+            let radius: Float = 18 + Float(index % 5)
+            node.position = SCNVector3(
+                sin(angle) * radius,
+                8 + Float(index % 7),
+                cos(angle * 1.3) * radius
+            )
+            root.addChildNode(node)
+        }
+        scene.rootNode.addChildNode(root)
+    }
+
+    private func setPrecipitation(named name: String, visible: Bool, active: Bool, snow: Bool, in scene: SCNScene) {
+        let node: SCNNode
+        if let existing = scene.rootNode.childNode(withName: name, recursively: false) {
+            node = existing
+        } else if visible {
+            node = SCNNode()
+            node.name = name
+            node.position = SCNVector3(0, 8, 0)
+            node.addParticleSystem(Self.precipitation(snow: snow))
+            scene.rootNode.addChildNode(node)
+        } else {
+            return
+        }
+        node.isHidden = !visible
+        if let system = node.particleSystems?.first {
+            system.birthRate = (visible && active) ? (snow ? 40 : 70) : 0
+        }
+    }
+
+    private static func precipitation(snow: Bool) -> SCNParticleSystem {
+        let system = SCNParticleSystem()
+        system.birthRate = snow ? 40 : 70
+        system.particleLifeSpan = snow ? 4.5 : 1.3
+        system.particleSize = snow ? 0.06 : 0.02
+        system.particleColor = snow
+            ? UIColor.white.withAlphaComponent(0.85)
+            : UIColor(white: 0.85, alpha: 0.45)
+        system.emitterShape = SCNBox(width: 22, height: 0.2, length: 22, chamferRadius: 0)
+        system.birthLocation = .volume
+        system.emittingDirection = SCNVector3(0, -1, 0)
+        system.spreadingAngle = snow ? 18 : 6
+        system.particleVelocity = snow ? 0.8 : 5
+        system.particleVelocityVariation = snow ? 0.3 : 1
+        system.acceleration = SCNVector3(snow ? 0.15 : 0, snow ? -0.4 : -8, 0)
+        system.blendMode = .alpha
+        system.isLightingEnabled = false
+        system.loops = true
+        return system
+    }
+
+    private static func duskGradientImage() -> UIImage {
+        let size = CGSize(width: 8, height: 64)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { context in
+            let colors = [
+                UIColor(red: 0.18, green: 0.10, blue: 0.16, alpha: 1).cgColor,
+                UIColor(red: 0.72, green: 0.38, blue: 0.22, alpha: 1).cgColor,
+                UIColor(red: 0.20, green: 0.16, blue: 0.22, alpha: 1).cgColor
+            ]
+            let space = CGColorSpaceCreateDeviceRGB()
+            let locations: [CGFloat] = [0, 0.45, 1]
+            if let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations) {
+                context.cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 0, y: size.height),
+                    options: []
+                )
+            }
+        }
     }
 
     private func lightNode(named name: String, type: SCNLight.LightType, in scene: SCNScene) -> SCNNode {

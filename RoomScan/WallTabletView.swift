@@ -23,8 +23,26 @@ struct WallTabletView: View {
     @State private var lastInteraction = Date()
     @State private var idle = KioskIdleSnapshot.awake
     @State private var showWalk = false
+    @State private var overlay: KioskOverlayKind?
+    @State private var enlargedCamera: RoomCameraLink?
+    @State private var showConfig = false
+    @State private var cameraFeed = WallTabletCameraFeed()
+    @State private var weather: WeatherSample?
+    @State private var calendarEvents: [CalendarEventSample] = []
+    @State private var zoomMemory = KioskEventZoomMemory.empty
+    @State private var cameraLinks: [RoomCameraLink] = []
+    @State private var triggerMaps: [KioskTriggerMapping] = []
     @AppStorage(KioskPreference.idleIntervalKey) private var idleInterval = KioskIdle.defaultInterval
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
+    @AppStorage(KioskPhase2Preference.hudClockKey) private var hudClock = true
+    @AppStorage(KioskPhase2Preference.hudWeatherKey) private var hudWeather = true
+    @AppStorage(KioskPhase2Preference.hudCalendarKey) private var hudCalendar = true
+    @AppStorage(KioskPhase2Preference.weatherEntityKey) private var weatherEntity = ""
+    @AppStorage(KioskPhase2Preference.calendarEntityKey) private var calendarEntity = ""
+    @AppStorage(KioskPhase2Preference.weatherSkyKey) private var weatherSkyOn = true
+    @AppStorage(KioskPhase2Preference.eventZoomKey) private var eventZoomOn = true
+    @AppStorage(KioskPhase2Preference.eventTimeoutKey) private var eventTimeout = KioskEventZoom.defaultTimeout
+    @AppStorage(KioskPhase2Preference.eventCooldownKey) private var eventCooldown = KioskEventZoom.defaultCooldown
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -49,20 +67,48 @@ struct WallTabletView: View {
                 .onAppear {
                     idle = snapshot
                 }
+                .onChange(of: timeline.date) { _, now in
+                    tickEventZoom(now: now)
+                }
         }
         .background(Theme.charcoal.ignoresSafeArea())
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .task(id: pinRefreshID) {
+            reloadLinks()
+            pinBoard.watchExtra(watchIDs)
             await pinBoard.refresh(pins: home?.pins ?? [])
+            await refreshAmbient()
+        }
+        .task(id: cameraTaskID) {
+            cameraFeed.start(
+                entityIds: cameraLinks.map(\.entityId),
+                client: assistant.makeClient(),
+                interval: 2.5,
+                paused: idle.renderingPaused || (overlay != nil && overlay != .cameras)
+            )
+        }
+        .task(id: assistant.generation) {
+            pinBoard.watchExtra(watchIDs)
+            while !Task.isCancelled {
+                await refreshAmbient()
+                do {
+                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                } catch {
+                    break
+                }
+            }
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            reloadLinks()
             Task { await armWakeWord() }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             assist.stopWakeWord()
+            cameraFeed.stop()
+            pinBoard.watchExtra([])
         }
         .onChange(of: wakeWordOn) { _, _ in
             Task { await armWakeWord() }
@@ -75,6 +121,27 @@ struct WallTabletView: View {
         .fullScreenCover(isPresented: $showWalk) {
             WalkModeView(homeID: homeID, startRoomID: focusedRoomID)
         }
+        .onChange(of: pinBoard.snapshots) { _, _ in
+            tickEventZoom(now: Date())
+        }
+        .sheet(isPresented: $showConfig) {
+            if let home {
+                WallTabletConfigSheet(home: home)
+                    .onDisappear { reloadLinks() }
+            }
+        }
+    }
+
+    private var watchIDs: [String] {
+        var ids = KioskEventZoom.watchedIDs(triggerMaps)
+        if case .valid(let id) = EntityIDRules.check(weatherEntity) {
+            ids.append(id)
+        }
+        return ids
+    }
+
+    private var cameraTaskID: String {
+        "\(cameraLinks.map(\.entityId).joined(separator: ","))|\(idle.renderingPaused)|\(assistant.generation)|\(overlay?.rawValue ?? "")"
     }
 
     @ViewBuilder
@@ -93,6 +160,14 @@ struct WallTabletView: View {
                 sun: pinBoard.sun,
                 now: now
             )
+            let phase = tint?.phase ?? DaylightMath.tint(at: now).phase
+            let sky = WeatherSky.look(
+                condition: weather?.condition,
+                daylight: phase,
+                connected: assistant.isConfigured,
+                renderingPaused: idle.renderingPaused,
+                enabled: weatherSkyOn
+            )
             ZStack {
                 WallTabletSceneView(
                     layers: layers,
@@ -104,6 +179,7 @@ struct WallTabletView: View {
                     cameraToken: cameraToken,
                     renderingPaused: idle.renderingPaused,
                     daylight: tint,
+                    sky: sky,
                     onSelectRoom: { selectRoom($0) },
                     onTogglePin: { togglePin($0, in: home) },
                     onProjectPills: { pillPoints = $0 },
@@ -114,23 +190,20 @@ struct WallTabletView: View {
 
                 pillLayer(pills, focused: focusedRoomID != nil)
 
-                chrome(home)
-
-                VStack {
-                    Spacer()
-                    HStack {
-                        AssistControl(
-                            session: assist,
-                            pins: home.pins,
-                            refresh: { await pinBoard.refresh(pins: home.pins) }
-                        )
-                        Spacer()
-                    }
-                    .padding(16)
-                }
+                chrome(home, now: now)
 
                 if let focusedRoomID, let room = home.room(id: focusedRoomID) {
                     roomPanel(room, in: home)
+                }
+
+                overlayLayer(home)
+
+                if let enlargedCamera {
+                    WallTabletCameraFullScreen(
+                        title: enlargedCamera.name,
+                        image: cameraFeed.image(for: enlargedCamera.entityId),
+                        onClose: { self.enlargedCamera = nil }
+                    )
                 }
 
                 if idle.dimmed {
@@ -183,7 +256,7 @@ struct WallTabletView: View {
         }
     }
 
-    private func chrome(_ home: Home) -> some View {
+    private func chrome(_ home: Home, now: Date) -> some View {
         VStack {
             HStack(alignment: .top) {
                 Button {
@@ -196,6 +269,17 @@ struct WallTabletView: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityLabel("Leave wall tablet")
+                Button {
+                    showConfig = true
+                    wake()
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.chalk.opacity(0.7))
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Wall tablet links")
                 Spacer()
                 Button {
                     wake()
@@ -208,13 +292,21 @@ struct WallTabletView: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityLabel("Walk through")
-                connectionChip
+                VStack(alignment: .trailing, spacing: 8) {
+                    connectionChip
+                    hud(now: now)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             Spacer()
-            if focusedRoomID != nil {
-                HStack {
+            HStack(alignment: .bottom) {
+                AssistControl(
+                    session: assist,
+                    pins: home.pins,
+                    refresh: { await pinBoard.refresh(pins: home.pins) }
+                )
+                if focusedRoomID != nil {
                     Button("Whole house") {
                         selectRoom(nil)
                     }
@@ -223,10 +315,32 @@ struct WallTabletView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
-                    Spacer()
                 }
-                .padding(16)
+                Spacer()
+                WallTabletOverlayBar(showsCameras: assistant.isConfigured || !cameraLinks.isEmpty) { kind in
+                    wake()
+                    overlay = kind
+                    zoomMemory = KioskEventZoom.cancelReturn(zoomMemory)
+                }
             }
+            .padding(16)
+        }
+    }
+
+    @ViewBuilder
+    private func hud(now: Date) -> some View {
+        let connected = assistant.isConfigured
+        let weatherText = (connected && hudWeather) ? KioskHUD.weatherLine(weather) : nil
+        let eventText = (connected && hudCalendar)
+            ? KioskHUD.eventLine(KioskHUD.nextEvent(calendarEvents, now: now), now: now)
+            : nil
+        if hudClock || weatherText != nil || eventText != nil {
+            WallTabletHUD(
+                now: now,
+                showClock: hudClock,
+                weatherText: weatherText,
+                eventText: eventText
+            )
         }
     }
 
@@ -261,6 +375,7 @@ struct WallTabletView: View {
             pins: home.pins(in: room.id),
             snapshots: pinBoard.snapshots
         )
+        let camera = CameraLink.camera(for: room.id, in: cameraLinks)
         VStack {
             Spacer()
             HStack {
@@ -268,6 +383,11 @@ struct WallTabletView: View {
                 WallTabletRoomPanel(
                     roomName: room.name,
                     items: items,
+                    cameraTitle: camera?.name,
+                    cameraEntityId: camera?.entityId,
+                    cameraImage: camera.flatMap { cameraFeed.image(for: $0.entityId) },
+                    cameraConnected: assistant.isConfigured,
+                    cameraFailed: camera.map { cameraFeed.failed.contains($0.entityId) } ?? false,
                     onToggle: { id in
                         if let pin = home.pins.first(where: { $0.id == id }) {
                             Task { await pinBoard.toggle(pin) }
@@ -278,7 +398,10 @@ struct WallTabletView: View {
                             Task { await pinBoard.setBrightness(level, pin: pin) }
                         }
                     },
-                    onWholeHouse: { selectRoom(nil) }
+                    onWholeHouse: { selectRoom(nil) },
+                    onEnlargeCamera: {
+                        if let camera { enlargedCamera = camera }
+                    }
                 )
                 .padding(16)
             }
@@ -286,9 +409,67 @@ struct WallTabletView: View {
         .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
 
+    @ViewBuilder
+    private func overlayLayer(_ home: Home) -> some View {
+        switch overlay {
+        case .cameras:
+            WallTabletCamerasOverlay(
+                links: cameraLinks,
+                rooms: home.rooms,
+                images: cameraFeed.images,
+                connected: assistant.isConfigured,
+                failed: cameraFeed.failed,
+                onSelect: { enlargedCamera = $0 },
+                onClose: { overlay = nil }
+            )
+        case .lights:
+            WallTabletLightsOverlay(
+                items: lightItems(in: home),
+                onToggle: { id in
+                    if let pin = home.pins.first(where: { $0.id == id }) {
+                        Task { await pinBoard.toggle(pin) }
+                    }
+                },
+                onClose: { overlay = nil }
+            )
+        case .climate:
+            WallTabletClimateOverlay(
+                items: climateItems(in: home),
+                onClose: { overlay = nil }
+            )
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func lightItems(in home: Home) -> [RoomPanelItem] {
+        home.pins.compactMap { pin in
+            let item = RoomPanelModel.item(pin: pin, snapshot: pinBoard.snapshot(for: pin))
+            if item.kind == .light || item.domain == "light" { return item }
+            return nil
+        }
+    }
+
+    private func climateItems(in home: Home) -> [RoomPanelItem] {
+        home.pins.compactMap { pin in
+            let snapshot = pinBoard.snapshot(for: pin)
+            let item = RoomPanelModel.item(pin: pin, snapshot: snapshot)
+            if item.kind == .climate || item.domain == "climate" { return item }
+            if let snapshot {
+                let unit = (snapshot.unit ?? "").lowercased()
+                if unit.contains("°") || unit == "c" || unit == "f" { return item }
+                let haystack = "\(pin.name) \(pin.entityId ?? "") \(snapshot.friendlyName ?? "")".lowercased()
+                if haystack.contains("temp") { return item }
+            }
+            if pin.kind == .sensor, (pin.entityId ?? "").localizedCaseInsensitiveContains("temp") { return item }
+            return nil
+        }
+    }
+
     private func selectRoom(_ id: UUID?) {
         let wasDimmed = idle.dimmed
         wake()
+        zoomMemory = KioskEventZoom.cancelReturn(zoomMemory)
         if wasDimmed { return }
         if let id, focusedRoomID == id {
             focusedRoomID = nil
@@ -300,6 +481,7 @@ struct WallTabletView: View {
 
     private func togglePin(_ id: UUID, in home: Home) {
         wake()
+        zoomMemory = KioskEventZoom.cancelReturn(zoomMemory)
         guard let pin = home.pins.first(where: { $0.id == id }) else { return }
         guard pinBoard.snapshot(for: pin)?.isToggleable == true else { return }
         Task { await pinBoard.toggle(pin) }
@@ -322,5 +504,62 @@ struct WallTabletView: View {
             pins: home?.pins ?? [],
             refresh: { await pinBoard.refresh(pins: home?.pins ?? []) }
         )
+    }
+
+    private func reloadLinks() {
+        guard let home else { return }
+        cameraLinks = CameraLink.cameras(
+            in: home,
+            extra: KioskPhase2Preference.loadCameras(homeID: home.id)
+        )
+        triggerMaps = KioskPhase2Preference.loadTriggers(homeID: home.id)
+        pinBoard.watchExtra(watchIDs)
+    }
+
+    private func tickEventZoom(now: Date) {
+        let enabled = eventZoomOn && assistant.isConfigured
+        let (next, action) = KioskEventZoom.observe(
+            memory: zoomMemory,
+            snapshots: pinBoard.snapshots,
+            mappings: triggerMaps,
+            cameras: cameraLinks,
+            now: now,
+            timeout: eventTimeout,
+            cooldown: eventCooldown,
+            enabled: enabled
+        )
+        zoomMemory = next
+        switch action {
+        case .none:
+            break
+        case .focus(let roomId, _):
+            lastInteraction = now
+            idle = .awake
+            overlay = nil
+            focusedRoomID = roomId
+            cameraToken += 1
+        case .returnToHouse:
+            focusedRoomID = nil
+            cameraToken += 1
+        }
+    }
+
+    private func refreshAmbient() async {
+        guard assistant.isConfigured, let client = assistant.makeClient() else {
+            weather = nil
+            calendarEvents = []
+            return
+        }
+        if hudWeather, case .valid(let id) = EntityIDRules.check(weatherEntity) {
+            weather = try? await client.weather(entityId: id)
+        } else {
+            weather = nil
+        }
+        if hudCalendar, case .valid(let id) = EntityIDRules.check(calendarEntity) {
+            let window = KioskHUD.calendarWindow(now: Date())
+            calendarEvents = (try? await client.calendarEvents(entityId: id, start: window.start, end: window.end)) ?? []
+        } else {
+            calendarEvents = []
+        }
     }
 }

@@ -172,6 +172,86 @@ public actor HomeAssistantClient: HomeStateProvider {
         return try AssistConversation.parse(response.data)
     }
 
+    /// JPEG (or PNG) bytes from `/api/camera_proxy/<entity_id>`.
+    public func cameraImage(entityId: String) async throws -> Data {
+        let id = try requireID(entityId)
+        guard CameraLink.canonicalCameraID(id) != nil else {
+            throw HomeStateError.invalidEntityId(entityId)
+        }
+        let token = endpoint.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw HomeAssistantClientError.emptyToken }
+        guard var request = endpoint.request(
+            path: HomeAssistantAPI.cameraProxy(id),
+            queryItems: [],
+            accept: "image/jpeg,image/*;q=0.8,*/*;q=0.5"
+        ) else {
+            throw HomeAssistantClientError.invalidBaseURL
+        }
+        request.httpMethod = "GET"
+        let response: HTTPResponse
+        do {
+            response = try await transport.send(request)
+        } catch let error as HomeAssistantClientError {
+            throw error
+        } catch {
+            throw HomeAssistantClientError.transport(error.localizedDescription)
+        }
+        if response.statusCode == 401 {
+            throw HomeAssistantClientError.unauthorized
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            throw HomeAssistantClientError.httpStatus(
+                response.statusCode,
+                HomeAssistantDecoding.detail(from: response.data)
+            )
+        }
+        guard !response.data.isEmpty else {
+            throw HomeAssistantClientError.malformedResponse
+        }
+        return response.data
+    }
+
+    /// `weather.*` state plus `temperature` / `temperature_unit` attributes.
+    public func weather(entityId: String) async throws -> WeatherSample {
+        let id = try requireID(entityId)
+        let response = try await send(path: HomeAssistantAPI.state(id))
+        return try KioskHUD.parseWeather(from: response.data)
+    }
+
+    /// Events from `GET /api/calendars/<entity_id>?start=&end=`.
+    public func calendarEvents(entityId: String, start: Date, end: Date) async throws -> [CalendarEventSample] {
+        let id = try requireID(entityId)
+        guard let request = endpoint.request(
+            path: HomeAssistantAPI.calendarEvents(id),
+            queryItems: [
+                URLQueryItem(name: "start", value: KioskHUD.iso8601String(from: start)),
+                URLQueryItem(name: "end", value: KioskHUD.iso8601String(from: end))
+            ]
+        ) else {
+            throw HomeAssistantClientError.invalidBaseURL
+        }
+        let token = endpoint.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw HomeAssistantClientError.emptyToken }
+        let response: HTTPResponse
+        do {
+            response = try await transport.send(request)
+        } catch let error as HomeAssistantClientError {
+            throw error
+        } catch {
+            throw HomeAssistantClientError.transport(error.localizedDescription)
+        }
+        if response.statusCode == 401 {
+            throw HomeAssistantClientError.unauthorized
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            throw HomeAssistantClientError.httpStatus(
+                response.statusCode,
+                HomeAssistantDecoding.detail(from: response.data)
+            )
+        }
+        return try KioskHUD.parseCalendarEvents(from: response.data)
+    }
+
     /// `level` is 0...1. Zero turns the light off. Home Assistant receives `brightness` as 1...255.
     public func setBrightness(_ level: Double, entityId: String) async throws -> EntitySnapshot {
         let id = try requireID(entityId)

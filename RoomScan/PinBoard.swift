@@ -8,6 +8,8 @@ final class PinBoard {
     private var provider: any HomeStateProvider
     @ObservationIgnored private var endpoint: HomeAssistantEndpoint?
     @ObservationIgnored private var watched: [DevicePin] = []
+    /// Extra entity ids the kiosk watches (triggers, weather). Not written into the home.
+    @ObservationIgnored private var extraWatchIDs: [String] = []
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var socketTask: Task<Void, Never>?
 
@@ -38,6 +40,7 @@ final class PinBoard {
         reconnect = SocketReconnectMachine()
         snapshots = [:]
         sun = nil
+        extraWatchIDs = []
         lastError = nil
         banner = live
             ? "Connecting to Home Assistant."
@@ -52,6 +55,13 @@ final class PinBoard {
         }
     }
 
+    func watchExtra(_ ids: [String]) {
+        extraWatchIDs = ids.compactMap { raw in
+            if case .valid(let id) = EntityIDRules.check(raw) { return id }
+            return nil
+        }
+    }
+
     func refresh(pins: [DevicePin]) async {
         watched = pins
         if !isLive {
@@ -62,9 +72,16 @@ final class PinBoard {
         if isLive && !ids.contains(DaylightMath.sunEntityID) {
             ids.append(DaylightMath.sunEntityID)
         }
+        if isLive {
+            for extra in extraWatchIDs where !ids.contains(extra) {
+                ids.append(extra)
+            }
+        }
         guard !ids.isEmpty else {
             snapshots = [:]
-            banner = "No linked devices yet. Add an entity id such as light.kitchen."
+            banner = extraWatchIDs.isEmpty
+                ? "No linked devices yet. Add an entity id such as light.kitchen."
+                : banner
             lastError = nil
             return
         }
@@ -184,7 +201,7 @@ final class PinBoard {
             }
             if Task.isCancelled { break }
             let pins = watched
-            if !pins.isEmpty {
+            if !pins.isEmpty || !extraWatchIDs.isEmpty {
                 await refresh(pins: pins)
             }
         }

@@ -15,6 +15,15 @@ struct SettingsView: View {
     @AppStorage(WalkPreference.eyeHeightKey) private var walkEyeHeight = WalkCollision.defaultEyeHeight
     @AppStorage(AssistPreference.speechPathKey) private var assistSpeechPath = AssistSpeechPath.onDevice.rawValue
     @AppStorage(AssistPreference.wakeWordKey) private var assistWakeWord = false
+    @AppStorage(KioskPhase2Preference.hudClockKey) private var hudClock = true
+    @AppStorage(KioskPhase2Preference.hudWeatherKey) private var hudWeather = true
+    @AppStorage(KioskPhase2Preference.hudCalendarKey) private var hudCalendar = true
+    @AppStorage(KioskPhase2Preference.weatherEntityKey) private var weatherEntity = ""
+    @AppStorage(KioskPhase2Preference.calendarEntityKey) private var calendarEntity = ""
+    @AppStorage(KioskPhase2Preference.weatherSkyKey) private var weatherSkyOn = true
+    @AppStorage(KioskPhase2Preference.eventZoomKey) private var eventZoomOn = true
+    @AppStorage(KioskPhase2Preference.eventTimeoutKey) private var eventTimeout = KioskEventZoom.defaultTimeout
+    @AppStorage(KioskPhase2Preference.eventCooldownKey) private var eventCooldown = KioskEventZoom.defaultCooldown
 
     var body: some View {
         NavigationStack {
@@ -93,6 +102,37 @@ struct SettingsView: View {
                     Text("Wall tablet")
                 } footer: {
                     Text("After this quiet interval the wall-tablet picture dims, pauses new frames, and shifts a few points so labels do not sit on the same pixels. A tap restores brightness and position.")
+                }
+                Section {
+                    Toggle("Clock", isOn: $hudClock)
+                    Toggle("Weather", isOn: $hudWeather)
+                    TextField("weather.home", text: $weatherEntity)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced())
+                    Toggle("Next calendar event", isOn: $hudCalendar)
+                    TextField("calendar.family", text: $calendarEntity)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced())
+                    Toggle("Weather sky", isOn: $weatherSkyOn)
+                    Toggle("Event zoom", isOn: $eventZoomOn)
+                    Picker("Return after", selection: $eventTimeout) {
+                        Text("20 seconds").tag(TimeInterval(20))
+                        Text("45 seconds").tag(TimeInterval(45))
+                        Text("90 seconds").tag(TimeInterval(90))
+                        Text("3 minutes").tag(TimeInterval(180))
+                    }
+                    Picker("Trigger cooldown", selection: $eventCooldown) {
+                        Text("10 seconds").tag(TimeInterval(10))
+                        Text("20 seconds").tag(TimeInterval(20))
+                        Text("45 seconds").tag(TimeInterval(45))
+                        Text("90 seconds").tag(TimeInterval(90))
+                    }
+                } header: {
+                    Text("Wall tablet HUD and sky")
+                } footer: {
+                    Text("The clock stays on the kiosk with no Home Assistant connection. Weather, calendar, live cameras, event zoom, and rain or snow need a connection. Link cameras and triggers from the sliders button on the wall-tablet screen. The sky still follows the clock or sun.sun when weather is missing.")
                 }
                 Section {
                     Text("Turn on Guided Access in iOS Settings, then start it from the wall-tablet screen. Hide the status bar, and set Auto-Lock to Never so the iPad stays on the house. Single App Mode on a supervised iPad does the same job.")
