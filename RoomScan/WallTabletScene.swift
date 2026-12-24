@@ -19,6 +19,8 @@ struct WallTabletSceneView: UIViewRepresentable {
     var onSelectRoom: (UUID?) -> Void
     var onTogglePin: (UUID) -> Void
     var onProjectPills: ([UUID: CGPoint]) -> Void
+    var highlightedPinIDs: Set<UUID> = []
+    var highlightedRoomIDs: Set<UUID> = []
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -61,6 +63,7 @@ struct WallTabletSceneView: UIViewRepresentable {
             applyLighting(to: scene, in: view)
             replacePins(in: scene)
             applyFocus(in: scene)
+            replaceAssistHighlights(in: scene)
             if context.coordinator.cameraToken != cameraToken {
                 animateCamera(camera, in: view, scene: scene, animated: context.coordinator.cameraToken >= 0)
                 context.coordinator.cameraToken = cameraToken
@@ -239,13 +242,17 @@ struct WallTabletSceneView: UIViewRepresentable {
             let world = PlanLayers.displayPosition(of: pin, in: layers)
             let root = SCNNode()
             root.name = "pin:\(pin.id.uuidString)"
-            let sphere = SCNSphere(radius: 0.07)
+            let highlighted = highlightedPinIDs.contains(pin.id)
+            let sphere = SCNSphere(radius: highlighted ? 0.09 : 0.07)
             sphere.segmentCount = 12
             let pinColor = color(for: pin)
             let pinMaterial = material(pinColor, roughness: 0.35)
             let look = look(for: pin)
             if look?.domain == "light", look?.state == "on" {
                 pinMaterial.emission.contents = pinColor
+                pinMaterial.lightingModel = .constant
+            } else if highlighted {
+                pinMaterial.emission.contents = UIColor(Theme.accentOnCharcoal)
                 pinMaterial.lightingModel = .constant
             }
             sphere.materials = [pinMaterial]
@@ -263,8 +270,37 @@ struct WallTabletSceneView: UIViewRepresentable {
                   let id = UUID(uuidString: String(name.dropFirst(5))) else { continue }
             if let focusedRoomID {
                 roomNode.opacity = id == focusedRoomID ? 1 : 0.22
+            } else if !highlightedRoomIDs.isEmpty {
+                roomNode.opacity = highlightedRoomIDs.contains(id) ? 1 : 0.38
             } else {
                 roomNode.opacity = 1
+            }
+        }
+    }
+
+    private func replaceAssistHighlights(in scene: SCNScene) {
+        scene.rootNode.childNodes
+            .filter { $0.name?.hasPrefix("assist-room:") == true }
+            .forEach { $0.removeFromParentNode() }
+        guard !highlightedRoomIDs.isEmpty else { return }
+        for layer in layers where highlightedRoomIDs.contains(layer.id) {
+            for floor in layer.plan.floors where floor.corners.count >= 3 {
+                let path = UIBezierPath()
+                let first = floor.corners[0]
+                path.move(to: CGPoint(x: first.x + layer.offset.x, y: -(first.z + layer.offset.z)))
+                for corner in floor.corners.dropFirst() {
+                    path.addLine(to: CGPoint(x: corner.x + layer.offset.x, y: -(corner.z + layer.offset.z)))
+                }
+                path.close()
+                let shape = SCNShape(path: path, extrusionDepth: 0.03)
+                let glow = material(UIColor(Theme.accentOnCharcoal).withAlphaComponent(0.4), roughness: 1, alpha: 0.4)
+                glow.lightingModel = .constant
+                shape.materials = [glow]
+                let node = SCNNode(geometry: shape)
+                node.name = "assist-room:\(layer.id.uuidString)"
+                node.eulerAngles.x = -.pi / 2
+                node.position.y = Float(layer.offset.y) + 0.02
+                scene.rootNode.addChildNode(node)
             }
         }
     }

@@ -9,7 +9,11 @@ enum KioskPreference {
 struct WallTabletView: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
+    @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var assist = AssistSession()
+    @AppStorage(AssistPreference.wakeWordKey) private var wakeWordOn = false
+    @AppStorage(AssistPreference.speechPathKey) private var speechPathRaw = AssistSpeechPath.onDevice.rawValue
 
     let homeID: UUID
 
@@ -53,9 +57,19 @@ struct WallTabletView: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            Task { await armWakeWord() }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            assist.stopWakeWord()
+        }
+        .onChange(of: wakeWordOn) { _, _ in
+            Task { await armWakeWord() }
+        }
+        .onChange(of: assist.phase) { _, phase in
+            if phase == .reply || phase == .failed || phase == .needsConnection || phase == .idle {
+                Task { await armWakeWord() }
+            }
         }
     }
 
@@ -88,13 +102,28 @@ struct WallTabletView: View {
                     daylight: tint,
                     onSelectRoom: { selectRoom($0) },
                     onTogglePin: { togglePin($0, in: home) },
-                    onProjectPills: { pillPoints = $0 }
+                    onProjectPills: { pillPoints = $0 },
+                    highlightedPinIDs: assist.highlight.pinIDs,
+                    highlightedRoomIDs: assist.highlight.roomIDs
                 )
                 .ignoresSafeArea()
 
                 pillLayer(pills, focused: focusedRoomID != nil)
 
                 chrome(home)
+
+                VStack {
+                    Spacer()
+                    HStack {
+                        AssistControl(
+                            session: assist,
+                            pins: home.pins,
+                            refresh: { await pinBoard.refresh(pins: home.pins) }
+                        )
+                        Spacer()
+                    }
+                    .padding(16)
+                }
 
                 if let focusedRoomID, let room = home.room(id: focusedRoomID) {
                     roomPanel(room, in: home)
@@ -264,5 +293,19 @@ struct WallTabletView: View {
     private func wake() {
         lastInteraction = Date()
         idle = .awake
+    }
+
+    private func armWakeWord() async {
+        let path = AssistSpeechPath(rawValue: speechPathRaw) ?? .onDevice
+        await assist.startWakeWordIfNeeded(
+            enabled: wakeWordOn,
+            wallTabletOpen: true,
+            configured: assistant.isConfigured,
+            speechPath: path,
+            client: assistant.makeClient(),
+            endpoint: assistant.endpoint,
+            pins: home?.pins ?? [],
+            refresh: { await pinBoard.refresh(pins: home?.pins ?? []) }
+        )
     }
 }
