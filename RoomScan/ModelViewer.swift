@@ -58,6 +58,9 @@ struct RoomModelView: UIViewRepresentable {
     /// Pins and rooms named by the last Assist reply. Empty leaves the model as it is.
     var highlightedPinIDs: Set<UUID> = []
     var highlightedRoomIDs: Set<UUID> = []
+    var exteriorHome: Home? = nil
+    var exteriorMesh: SiteMesh? = nil
+    var showExterior: Bool = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -152,7 +155,23 @@ struct RoomModelView: UIViewRepresentable {
             replaceFurniture(in: scene)
             replaceTextures(in: scene)
             applyOverlay(in: scene, coordinator: context.coordinator)
+            if let model = scene.rootNode.childNode(withName: "scan-model", recursively: false),
+               let home = exteriorHome {
+                ExteriorScene.add(
+                    to: model,
+                    home: home,
+                    mesh: exteriorMesh,
+                    store: coordinatorStoreFallback(home),
+                    visible: showExterior
+                )
+            }
         }
+    }
+
+    @Environment(HomeStore.self) private var store
+
+    private func coordinatorStoreFallback(_ home: Home) -> HomeStore {
+        store
     }
 
     /// Walls, floors, and openings. Furniture is redrawn on its own so a drag does not reset the camera.

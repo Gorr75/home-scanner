@@ -25,6 +25,8 @@ struct HomeDetailView: View {
     @State private var confirmAutoPlace = false
     @State private var showWallTablet = false
     @State private var showWalk = false
+    @State private var showExteriorStudio = false
+    @State private var outdoorScan: OutdoorScanLaunch?
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -77,7 +79,13 @@ struct HomeDetailView: View {
                             Label("Walk through", systemImage: "figure.walk")
                         }
                         .buttonStyle(.plain)
-                        .disabled(home.rooms.isEmpty)
+                        .disabled(home.rooms.isEmpty && home.exterior == nil)
+                        Button {
+                            showExteriorStudio = true
+                        } label: {
+                            Label("Exterior, photos, and blueprint", systemImage: "house.lodge")
+                        }
+                        .buttonStyle(.plain)
                         NavigationLink(value: AppRoute.inventory(home: home.id, room: nil)) {
                             Label("Inventory", systemImage: "shippingbox")
                         }
@@ -186,6 +194,12 @@ struct HomeDetailView: View {
         }
         .fullScreenCover(isPresented: $showWalk) {
             WalkModeView(homeID: homeID)
+        }
+        .sheet(isPresented: $showExteriorStudio) {
+            ExteriorStudioView(homeID: homeID)
+        }
+        .fullScreenCover(item: $outdoorScan) { launch in
+            OutdoorScanView(launch: launch) { outdoorScan = nil }
         }
         .alert("Low storage", isPresented: storageAlertPresented) {
             Button("Scan anyway") {

@@ -52,6 +52,16 @@ Done. RoomPlan still measures the room. These tools correct walls, doors, and wi
 
 Done. Floors stack in one home, using the same optional `floor` integer the card already reads. A missing `floor` means the room is not on a storey yet. The plan has floor tabs and a faint ghost of the floor below. A new floor copies the one underneath, or starts as one room from that footprint, and writes the next `floor` index. Each room has a flooring material, and a scan photo still covers the floor when one was captured. In the dollhouse, walls fade as the camera approaches.
 
+## Outdoor
+
+Done. The outdoor site plan, including the earlier floor-plan and photos import fallback, is in the app. Details are under Later only as a pointer; the shipped work is:
+
+- Outdoor LiDAR capture of the facade, roof edge, and yard, saved incrementally.
+- Alignment of that exterior to the indoor rooms, first automatically and then with plan handles.
+- Photo and drone textures on facade and roof faces, plus a scaled aerial ground underlay.
+- Blueprint PDF or image fallback with two-point scale, outline, wall height, and roof pitch.
+- Exterior in the 3D view, dollhouse, wall-tablet whole-house view, and first-person walk, including outdoor pins.
+
 ## Next
 
 In this order:
@@ -67,7 +77,7 @@ In this order:
 
 Wall-tablet Phase 1 is in the app. Next on the wall, in this order: Phase 2, a first-person walkthrough, and Assist. All three are optional. A home with no Home Assistant connection keeps the model, the pins, and every tool that already works on the device.
 
-The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a WebKit view, running on Home Assistant, with voice activation ([Jarrad Grigg, 13 Dec 2026](https://x.com/jarradgrigg/status/2132039077658853573)). A wall-mounted iPad demo adds the spatial presentation: floating room pills, a fly-in that opens a room, glass controls, live cameras, weather, and a bottom overlay bar ([Jay Hickey, 23 Dec 2026](https://x.com/jayhickey/status/2135873544299172211)). A family-app 3D dashboard adds peel-back floors, room zoom, a first-person Walk-Around, live device pins, and a sky synced to local weather ([Tyler Scott, 24 Dec 2026](https://x.com/TylerScott4499/status/2136110396948013404)). Home Scanner keeps the viewers it has. The iPad stays on SceneKit. The Lovelace card stays on `<model-viewer>` (three.js). This batch is the always-on whole-house presentation, the walkthrough, and Assist, on top of those.
+The shape comes from a kitchen-bench iPad: SwiftUI around a three.js house in a WebKit view, running on Home Assistant, with voice activation ([Jarrad Grigg, 13 Dec 2026](https://x.com/jarradgrigg/status/2132039077658853573)). A wall-mounted iPad demo adds the spatial presentation: floating room pills, a fly-in that opens a room, glass controls, live cameras, weather, and a bottom overlay bar ([Jay Hickey, 23 Dec 2026](https://x.com/jayhickey/status/2135873544299172211)). A family-app 3D dashboard adds peel-back floors, room zoom, a first-person Walk-Around, live device pins, and a sky synced to local weather ([Tyler Scott, 24 Dec 2026](https://x.com/TylerScott4499/status/2136110396948013404)). Ten house photos plus a blueprint PDF became a 3D house dashboard ([Thorsten Ball, 25 Dec 2026](https://x.com/thorstenball/status/2136480465544450458)). Home Scanner keeps the viewers it has. The iPad stays on SceneKit. The Lovelace card stays on `<model-viewer>` (three.js). This batch is the always-on whole-house presentation, the walkthrough, and Assist, on top of those.
 
 1. **Wall-tablet mode.** Phase 1 is in the app. Phase 2 is next.
 
@@ -146,10 +156,9 @@ These need another navigation model, a heavier renderer, or another device.
 - **Gaussian splat capture from video.** A photo-real upgrade, built from a video of the room.
 - **360° panoramas.** A full-circle photo of a room. This overlaps the first-person walkthrough.
 - **Tap-the-walls scan.** A fallback for a dim or cluttered room where RoomPlan struggles. Tap the walls to draw the plan.
-- **Floor-plan and photos 3D import.** An optional fallback alongside LiDAR scanning, for a room that has not been scanned yet. A floor plan and a few photos fill that room into the house model. RoomPlan remains the measured source when a scan exists.
 - **Bluetooth laser measure.** Optional Bosch and Leica support for exact wall lengths.
 - **Ray tracing on capable devices, and export of a scene image.** The photo-real card needs stills, and a high-quality renderer is how those plates and a shareable picture get made.
-- **Outdoor site plan.** A yard or facade stays a separate source: an ARKit mesh plus a drone or aerial photo as an underlay. The design is in [docs/roadmap.md](docs/roadmap.md).
+- **Outdoor site plan.** Done. See the Outdoor section above. RoomPlan stays indoor-only. An outdoor walk uses ARKit world tracking with a classified LiDAR mesh (`meshWithClassification` and scene depth) and saves the facade, roof edge, and ground incrementally, the same crash-safe checkpoint idea as an indoor scan. The mesh is exported as `exterior.glb` and `exterior.usdz`, with an optional coloured `exterior.ply`. The exterior is aligned to the indoor rooms: a shared ARKit world map keeps one session in the same space, otherwise the exterior walls are fitted to the indoor outline, then drag, rotate, and height handles finish the placement. Photos from the library or Files, including DJI Mini 4 Pro shots, keep GPS, altitude, and gimbal pitch when the file has them, and project onto facade and roof faces. A top-down aerial photo can sit under the footprint as a scaled and rotated ground underlay. Where a LiDAR walk is missing, a blueprint PDF or image sets scale from two points and a known distance, traces an outline or reuses the indoor rooms, and extrudes a shell with a chosen wall height and roof pitch. The exterior draws in the 3D view and the dollhouse, with a toggle, on the wall-tablet whole-house view, and in first-person walk mode, where outdoor pins such as a gate, camera, or light work like indoor pins and doors connect inside and outside. Home Assistant still receives `layout.json`, `model.glb`, and `model.usdz`. The home `model.glb` includes the exterior mesh so the card can draw it. `exterior.glb` stays on the phone and in the share zip, like `pointcloud.ply`, because the integration rejects unknown filenames. The earlier design note is in [docs/roadmap.md](docs/roadmap.md).
 
 ## Engineering
 
@@ -168,15 +177,16 @@ The groups come from products that already sit next to Home Assistant, from phon
 - [RoomScan Pro](https://apps.apple.com/us/app/roomscan-pro-lidar-floor-plans/id1504050801), a LiDAR floor-plan app. Dictated voice notes on photos that land on the plan, ceiling height with wall and window areas, a per-room heat-loss estimate, a tap-the-walls mode for a hard room, and Bosch and Leica laser measures are what it already does.
 - The public plan-editor demo from 0xProbability (House Control on X): rooms drawn as boxes with handles, snap guides, and openings that slide along a wall. That pattern is geometry only. Device control stays with the Home Assistant work above.
 - [Jarrad Grigg's kitchen-bench iPad](https://x.com/jarradgrigg/status/2132039077658853573) (13 Dec 2026): SwiftUI, a three.js house in a WebKit view, Home Assistant under it, and voice activation. Wall-tablet mode and Assist voice control in Next batch come from that. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
-- [Jay Hickey's wall-mounted iPad](https://x.com/jayhickey/status/2135873544299172211) (23 Dec 2026): floating room pills, a fly-in that opens a room, glass controls, live cameras, porch events, weather, a calendar, and a bottom overlay bar. Wall-tablet mode in Next batch takes those spatial patterns. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card. A floor plan plus photos as a scan fallback is under Later.
+- [Jay Hickey's wall-mounted iPad](https://x.com/jayhickey/status/2135873544299172211) (23 Dec 2026): floating room pills, a fly-in that opens a room, glass controls, live cameras, porch events, weather, a calendar, and a bottom overlay bar. Wall-tablet mode in Next batch takes those spatial patterns. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card. A floor plan plus photos as a scan fallback is part of the outdoor site plan.
 - [Tyler Scott's family-app 3D dashboard](https://x.com/TylerScott4499/status/2136110396948013404) (24 Dec 2026): peel-back floors, room zoom, first-person Walk-Around mode, live device pins, and a sky synced to local weather (day, dusk, starry night, rain, snow). First-person walkthrough and the Phase 2 weather sky in Next batch take those. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
+- [Thorsten Ball's house photos and blueprint](https://x.com/thorstenball/status/2136480465544450458) (25 Dec 2026): ten house photos plus a blueprint PDF became a 3D house dashboard. Outdoor site plan takes the photo, drone, and blueprint path, and still prefers a LiDAR mesh when the phone can walk the outside.
 
 ## What we keep
 
 These are already in Home Scanner, or designed for it, and they are the reason not to become a thin Lumen or Sweet Home 3D clone.
 
 - **Home Assistant-native card and `roomscan.home` JSON.** The layout file and the optional `home_scanner` upload are the contract. The card in `web/home-scanner-card/` reads `/local/home_scanner/<id>/`. `web/viewer/viewer.html` is the static page an existing iframe can keep using.
-- **Outdoor site plan and drone underlay.** Planned, and written up separately from indoor RoomPlan. See [docs/roadmap.md](docs/roadmap.md).
+- **Outdoor site plan and drone underlay.** An ARKit mesh of the facade and yard, photo and drone textures, an aerial underlay, and a blueprint fallback. See [docs/roadmap.md](docs/roadmap.md).
 - **Photo textures.** Library, camera, Files, and in-scan frames project onto walls and floors and ship inside the GLB and USDZ.
 - **Re-scan diff.** A second scan of a room marks objects added, removed, or moved.
 - **Sensor heatmaps.** Numeric Home Assistant readings, such as temperature or signal level, interpolate across pin positions.

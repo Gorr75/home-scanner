@@ -22,6 +22,10 @@ struct WallTabletSceneView: UIViewRepresentable {
     var onProjectPills: ([UUID: CGPoint]) -> Void
     var highlightedPinIDs: Set<UUID> = []
     var highlightedRoomIDs: Set<UUID> = []
+    var exteriorHome: Home? = nil
+    var exteriorMesh: SiteMesh? = nil
+
+    @Environment(HomeStore.self) private var tabletStore
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -48,13 +52,16 @@ struct WallTabletSceneView: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.parent = self
         view.delegate = context.coordinator
-        let signature = Self.structureSignature(layers)
+        let signature = Self.structureSignature(layers) + ExteriorScene.signature(home: exteriorHome, visible: exteriorHome?.exterior != nil)
         if context.coordinator.signature != signature || view.scene == nil {
             let scene = SCNScene()
             scene.background.contents = view.backgroundColor
             let model = SCNNode()
             model.name = "kiosk-model"
             addProceduralGeometry(to: model)
+            if let home = exteriorHome {
+                ExteriorScene.add(to: model, home: home, mesh: exteriorMesh, store: tabletStore, visible: true)
+            }
             scene.rootNode.addChildNode(model)
             view.scene = scene
             context.coordinator.signature = signature

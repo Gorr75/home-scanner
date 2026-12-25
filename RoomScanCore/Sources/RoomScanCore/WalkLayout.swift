@@ -95,6 +95,11 @@ public enum WalkLayout {
             let solids = WalkCollision.solids(in: pose.plan, offset: pose.offset)
             solidsByStorey[pose.storey, default: []].append(contentsOf: solids)
         }
+        if let exterior = home.exterior {
+            let outdoor = ExteriorWalk.solids(exterior: exterior, indoor: poses)
+            solidsByStorey[0, default: []].append(contentsOf: outdoor)
+            if !storeys.contains(0) { storeys.append(0) }
+        }
         storeys.sort()
         if storeys.isEmpty { storeys = [0] }
         return WalkWorld(poses: poses, storeys: storeys, solidsByStorey: solidsByStorey)

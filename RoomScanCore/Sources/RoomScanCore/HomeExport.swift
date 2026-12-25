@@ -38,6 +38,18 @@ public struct HomeScannerFile: Equatable, Sendable {
     public static func pointCloudPLY(_ data: Data) -> HomeScannerFile {
         HomeScannerFile(filename: "pointcloud.ply", mimeType: "application/ply", data: data)
     }
+
+    public static func exteriorGLB(_ data: Data) -> HomeScannerFile {
+        HomeScannerFile(filename: "exterior.glb", mimeType: "model/gltf-binary", data: data)
+    }
+
+    public static func exteriorUSDZ(_ data: Data) -> HomeScannerFile {
+        HomeScannerFile(filename: "exterior.usdz", mimeType: "model/vnd.usdz+zip", data: data)
+    }
+
+    public static func exteriorPLY(_ data: Data) -> HomeScannerFile {
+        HomeScannerFile(filename: "exterior.ply", mimeType: "application/ply", data: data)
+    }
 }
 
 public struct HomeScannerUploadReceipt: Equatable, Sendable {
@@ -70,6 +82,10 @@ public struct ScanPackage: Equatable, Sendable {
     public var modelUSDZ: Data?
     /// Coloured LiDAR cloud for a room folder. Kept out of the Home Assistant upload.
     public var pointCloudPLY: Data?
+    /// Exterior mesh. Kept out of the Home Assistant upload because the integration rejects unknown names.
+    public var exteriorGLB: Data?
+    public var exteriorUSDZ: Data?
+    public var exteriorPLY: Data?
     /// Photo plates for a one-room folder. Empty for a whole-home package and for older uploads.
     public var plates: [HomeScannerFile]
     /// Note photos, voice notes, and inventory pictures. Paths match the refs in `layout.json`.
@@ -82,6 +98,9 @@ public struct ScanPackage: Equatable, Sendable {
         modelGLB: Data,
         modelUSDZ: Data? = nil,
         pointCloudPLY: Data? = nil,
+        exteriorGLB: Data? = nil,
+        exteriorUSDZ: Data? = nil,
+        exteriorPLY: Data? = nil,
         plates: [HomeScannerFile] = [],
         media: [HomeScannerFile] = []
     ) {
@@ -91,12 +110,15 @@ public struct ScanPackage: Equatable, Sendable {
         self.modelGLB = modelGLB
         self.modelUSDZ = modelUSDZ
         self.pointCloudPLY = pointCloudPLY
+        self.exteriorGLB = exteriorGLB
+        self.exteriorUSDZ = exteriorUSDZ
+        self.exteriorPLY = exteriorPLY
         self.plates = plates
         self.media = media
     }
 
     /// Files the Home Assistant upload accepts: `layout.json`, `model.glb`, optional `model.usdz`, plates, and media.
-    /// `pointcloud.ply` is omitted so an older integration, which rejects unknown names, still stores the layout.
+    /// `pointcloud.ply` and `exterior.glb` are omitted so an older integration, which rejects unknown names, still stores the layout.
     public var files: [HomeScannerFile] {
         var items = [HomeScannerFile.layout(layoutJSON), .modelGLB(modelGLB)]
         if let modelUSDZ {
@@ -118,6 +140,15 @@ public struct ScanPackage: Equatable, Sendable {
         if let pointCloudPLY, !pointCloudPLY.isEmpty {
             items.append(.pointCloudPLY(pointCloudPLY))
         }
+        if let exteriorGLB, !exteriorGLB.isEmpty {
+            items.append(.exteriorGLB(exteriorGLB))
+        }
+        if let exteriorUSDZ, !exteriorUSDZ.isEmpty {
+            items.append(.exteriorUSDZ(exteriorUSDZ))
+        }
+        if let exteriorPLY, !exteriorPLY.isEmpty {
+            items.append(.exteriorPLY(exteriorPLY))
+        }
         return items.map { file in
             ("home_scanner/\(slug)/\(file.filename)", file.data)
         }
@@ -132,10 +163,21 @@ public enum HomeExport {
         usdzFiles: [String: Data] = [:],
         textures: [AppliedTexture] = [],
         media: [String: Data] = [:],
-        plyFiles: [String: Data] = [:]
+        plyFiles: [String: Data] = [:],
+        exteriorMesh: SiteMesh? = nil,
+        exteriorTextures: [AppliedExteriorTexture] = [],
+        underlayJPEG: Data? = nil
     ) throws -> [ScanPackage] {
         var packages: [ScanPackage] = []
-        packages.append(try homePackage(home, usdzFiles: usdzFiles, textures: textures, media: media))
+        packages.append(try homePackage(
+            home,
+            usdzFiles: usdzFiles,
+            textures: textures,
+            media: media,
+            exteriorMesh: exteriorMesh,
+            exteriorTextures: exteriorTextures,
+            underlayJPEG: underlayJPEG
+        ))
         for room in home.rooms {
             let ids = surfaceIDs(in: room.floorPlan)
             let roomTextures = textures.filter { ids.contains($0.surfaceId) }
@@ -156,19 +198,33 @@ public enum HomeExport {
         usdzFiles: [String: Data] = [:],
         textures: [AppliedTexture] = [],
         media: [String: Data] = [:],
-        plyFiles: [String: Data] = [:]
+        plyFiles: [String: Data] = [:],
+        exteriorMesh: SiteMesh? = nil,
+        exteriorTextures: [AppliedExteriorTexture] = [],
+        underlayJPEG: Data? = nil
     ) throws -> Data {
         let entries = try packages(
             for: home,
             usdzFiles: usdzFiles,
             textures: textures,
             media: media,
-            plyFiles: plyFiles
+            plyFiles: plyFiles,
+            exteriorMesh: exteriorMesh,
+            exteriorTextures: exteriorTextures,
+            underlayJPEG: underlayJPEG
         ).flatMap(\.zipEntries)
         return StoredZip.archive(files: entries)
     }
 
-    private static func homePackage(_ home: Home, usdzFiles: [String: Data], textures: [AppliedTexture], media: [String: Data]) throws -> ScanPackage {
+    private static func homePackage(
+        _ home: Home,
+        usdzFiles: [String: Data],
+        textures: [AppliedTexture],
+        media: [String: Data],
+        exteriorMesh: SiteMesh?,
+        exteriorTextures: [AppliedExteriorTexture],
+        underlayJPEG: Data?
+    ) throws -> ScanPackage {
         let slug = try requireSlug(home.id.uuidString)
         let frames = FloorPlanLayout.frames(rooms: home.rooms, coordinatesAreUnified: home.coordinatesAreUnified)
         let layers = home.rooms.map { room in
@@ -176,11 +232,13 @@ public enum HomeExport {
         }
         let glb: Data
         let usdz: Data?
+        let drawnLayers: [DrawnLayer]
         // Furniture, flooring, and a stacked dollhouse are drawn from the room plans,
         // so a wall edit is in the same model. A merged shell is used only while each
         // scan still has its own origin and nobody has furnished the home.
         if HomeFurnishing.needsExport(home) {
             let drawn = HomeFurnishing.layers(for: home, stacked: FloorStack.hasStackedFloors(home))
+            drawnLayers = drawn
             glb = FloorPlanGLB.data(for: drawn, textures: textures)
             usdz = FurnishedUSDZ.data(layers: drawn)
                 ?? home.structure?.usdz.flatMap { usdzFiles[$0] }
@@ -188,22 +246,52 @@ public enum HomeExport {
                   !home.coordinatesAreUnified,
                   let overview = home.structure?.overviewFloorPlan,
                   !overview.isEmpty {
+            drawnLayers = [DrawnLayer(plan: overview, offset: .zero)]
             glb = FloorPlanGLB.data(for: overview)
             usdz = home.structure?.usdz.flatMap { usdzFiles[$0] }
         } else if textures.isEmpty {
+            drawnLayers = layers.map { DrawnLayer(plan: $0.0, offset: $0.1) }
             glb = FloorPlanGLB.data(for: layers)
             usdz = home.structure?.usdz.flatMap { usdzFiles[$0] }
         } else {
+            drawnLayers = layers.map { DrawnLayer(plan: $0.0, offset: $0.1) }
             glb = FloorPlanGLB.data(for: layers, textures: textures)
             usdz = TexturedUSDZ.data(layers: layers, textures: textures)
                 ?? home.structure?.usdz.flatMap { usdzFiles[$0] }
+        }
+        var homeGLB = glb
+        var exteriorGLB: Data?
+        var exteriorUSDZ: Data?
+        var exteriorPLY: Data?
+        if let exterior = home.exterior, let mesh = exteriorMesh, !mesh.isEmpty {
+            homeGLB = FloorPlanGLB.data(
+                for: drawnLayers,
+                textures: textures,
+                exterior: mesh,
+                exteriorTransform: exterior.rigid,
+                exteriorTextures: exteriorTextures,
+                underlayJPEG: underlayJPEG,
+                underlay: exterior.underlay
+            )
+            exteriorGLB = ExteriorExport.glb(
+                mesh: mesh,
+                transform: exterior.rigid,
+                textures: exteriorTextures,
+                underlayJPEG: underlayJPEG,
+                underlay: exterior.underlay
+            )
+            exteriorUSDZ = ExteriorExport.usdz(mesh: mesh, transform: exterior.rigid, textures: exteriorTextures)
+            exteriorPLY = PointCloudPLY.encode(mesh.transformed(by: exterior.rigid).pointCloud())
         }
         return ScanPackage(
             slug: slug,
             title: home.name,
             layoutJSON: try HomeLayoutDocument(home: home).encode(),
-            modelGLB: glb,
+            modelGLB: homeGLB,
             modelUSDZ: usdz,
+            exteriorGLB: exteriorGLB,
+            exteriorUSDZ: exteriorUSDZ,
+            exteriorPLY: exteriorPLY,
             media: mediaFiles(referencedBy: home.rooms.flatMap(\.mediaPaths), in: media)
         )
     }

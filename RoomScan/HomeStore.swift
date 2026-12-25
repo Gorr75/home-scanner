@@ -7,6 +7,7 @@ import RoomScanCore
 final class HomeStore {
     private let repository: HomeRepository
     let checkpoints: ScanCheckpointStore
+    let outdoorCheckpoints: OutdoorCheckpointStore
     private(set) var homes: [Home]
     private(set) var warnings: [String]
     var loadError: String?
@@ -14,9 +15,13 @@ final class HomeStore {
     var activeCheckpointID: UUID? {
         didSet { refreshRecovery() }
     }
+    var activeOutdoorCheckpointID: UUID? {
+        didSet { refreshRecovery() }
+    }
     private(set) var recovery: ScanRecoveryOffer?
+    private(set) var outdoorRecovery: OutdoorRecoveryOffer?
 
-    init(repository: HomeRepository, checkpoints: ScanCheckpointStore? = nil) {
+    init(repository: HomeRepository, checkpoints: ScanCheckpointStore? = nil, outdoorCheckpoints: OutdoorCheckpointStore? = nil) {
         self.repository = repository
         if let checkpoints {
             self.checkpoints = checkpoints
@@ -33,6 +38,23 @@ final class HomeStore {
                     fatalError("Home Scanner could not create a folder for scan checkpoints.")
                 }
                 self.checkpoints = store
+            }
+        }
+        if let outdoorCheckpoints {
+            self.outdoorCheckpoints = outdoorCheckpoints
+        } else {
+            let sibling = repository.root
+                .deletingLastPathComponent()
+                .appendingPathComponent("OutdoorCheckpoints", isDirectory: true)
+            if let store = try? OutdoorCheckpointStore(root: sibling) {
+                self.outdoorCheckpoints = store
+            } else {
+                let emergency = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("HomeScannerOutdoorCheckpoints", isDirectory: true)
+                guard let store = try? OutdoorCheckpointStore(root: emergency) else {
+                    fatalError("Home Scanner could not create a folder for outdoor scan checkpoints.")
+                }
+                self.outdoorCheckpoints = store
             }
         }
         homes = repository.homes
@@ -225,12 +247,135 @@ final class HomeStore {
             homeName: { [repository] id in repository.homes.first { $0.id == id }?.name },
             ignoring: activeCheckpointID
         )
-        warnings = repository.warnings + checkpoints.warnings
+        outdoorRecovery = outdoorCheckpoints.recoveryOffer(
+            homeName: { [repository] id in repository.homes.first { $0.id == id }?.name },
+            ignoring: activeOutdoorCheckpointID
+        )
+        warnings = repository.warnings + checkpoints.warnings + outdoorCheckpoints.warnings
     }
 
     func discardCheckpoint(id: UUID) throws {
         try checkpoints.discard(id)
         refreshRecovery()
+    }
+
+    func discardOutdoorCheckpoint(id: UUID) throws {
+        try outdoorCheckpoints.discard(id)
+        refreshRecovery()
+    }
+
+    func exteriorMesh(in home: Home) -> SiteMesh? {
+        guard let relative = home.exterior?.mesh,
+              let data = repository.readMedia(homeId: home.id, relative: relative) else {
+            return nil
+        }
+        return try? SiteMesh.decode(data)
+    }
+
+    func appliedExteriorTextures(in home: Home) -> [AppliedExteriorTexture] {
+        guard let exterior = home.exterior else { return [] }
+        return exterior.textures.compactMap { texture in
+            guard texture.corners.count == 4,
+                  let surface = exterior.surfaces.first(where: { $0.id == texture.surfaceId }),
+                  surface.corners.count == 4,
+                  let jpeg = repository.textureData(homeId: home.id, relative: texture.imagePath) else {
+                return nil
+            }
+            return AppliedExteriorTexture(
+                surfaceId: texture.surfaceId,
+                jpeg: jpeg,
+                corners: texture.corners,
+                surfaceCorners: surface.corners
+            )
+        }
+    }
+
+    func underlayJPEG(in home: Home) -> Data? {
+        guard let relative = home.exterior?.underlay?.imagePath else { return nil }
+        return repository.readMedia(homeId: home.id, relative: relative)
+    }
+
+    func saveOutdoorMesh(homeId: UUID, mesh: SiteMesh, sharesWorldMap: Bool, pointCloud: Data?) throws {
+        let classified = SiteMeshSurveyor.classified(mesh)
+        let survey = SiteMeshSurveyor.analyze(classified)
+        try repository.writeMedia(homeId: homeId, relative: "exterior/mesh.json", data: try classified.encode())
+        if let pointCloud, !pointCloud.isEmpty {
+            try repository.writeMedia(homeId: homeId, relative: "exterior.ply", data: pointCloud)
+        }
+        try update(homeId: homeId) { home in
+            var exterior = home.exterior ?? ExteriorSite(source: .lidar)
+            exterior.source = .lidar
+            exterior.capturedAt = Date()
+            exterior.mesh = "exterior/mesh.json"
+            exterior.glb = "exterior.glb"
+            exterior.usdz = "exterior.usdz"
+            exterior.pointCloud = pointCloud == nil ? exterior.pointCloud : "exterior.ply"
+            exterior.walls = survey.walls
+            exterior.footprint = survey.buildingFootprint
+            exterior.surfaces = ExteriorSite.surfaces(walls: survey.walls, roof: survey.roof, footprint: survey.buildingFootprint)
+            exterior.sharesWorldMap = sharesWorldMap
+            let guess = ExteriorAlign.guess(
+                exteriorFootprint: survey.buildingFootprint,
+                indoorFootprint: ExteriorAlign.indoorFootprint(for: home),
+                sharesWorldMap: sharesWorldMap
+            )
+            exterior.transform = RigidYawRecord(guess.transform)
+            home.exterior = exterior
+        }
+        try writeExteriorModels(homeId: homeId)
+    }
+
+    func saveBlueprintShell(
+        homeId: UUID,
+        mesh: SiteMesh,
+        walls: [WallSegment],
+        footprint: [Vec3],
+        surfaces: [ExteriorSurface],
+        blueprint: BlueprintShell
+    ) throws {
+        try repository.writeMedia(homeId: homeId, relative: "exterior/mesh.json", data: try mesh.encode())
+        try update(homeId: homeId) { home in
+            var exterior = home.exterior ?? ExteriorSite(source: .blueprint)
+            exterior.source = .blueprint
+            exterior.capturedAt = Date()
+            exterior.mesh = "exterior/mesh.json"
+            exterior.glb = "exterior.glb"
+            exterior.usdz = "exterior.usdz"
+            exterior.walls = walls
+            exterior.footprint = footprint
+            exterior.surfaces = surfaces
+            exterior.blueprint = blueprint
+            exterior.sharesWorldMap = false
+            let guess = ExteriorAlign.guess(
+                exteriorFootprint: footprint,
+                indoorFootprint: ExteriorAlign.indoorFootprint(for: home),
+                sharesWorldMap: false
+            )
+            exterior.transform = RigidYawRecord(guess.transform)
+            home.exterior = exterior
+        }
+        try writeExteriorModels(homeId: homeId)
+    }
+
+    func writeExteriorModels(homeId: UUID) throws {
+        guard let home = home(id: homeId), let exterior = home.exterior, let mesh = exteriorMesh(in: home) else { return }
+        let textures = appliedExteriorTextures(in: home)
+        let underlay = underlayJPEG(in: home)
+        let glb = ExteriorExport.glb(
+            mesh: mesh,
+            transform: exterior.rigid,
+            textures: textures,
+            underlayJPEG: underlay,
+            underlay: exterior.underlay
+        )
+        let usdz = ExteriorExport.usdz(mesh: mesh, transform: exterior.rigid, textures: textures)
+        try repository.writeMedia(homeId: homeId, relative: "exterior.glb", data: glb)
+        try repository.writeMedia(homeId: homeId, relative: "exterior.usdz", data: usdz)
+        try repository.writeMedia(
+            homeId: homeId,
+            relative: "exterior.ply",
+            data: PointCloudPLY.encode(mesh.transformed(by: exterior.rigid).pointCloud())
+        )
     }
 
     @discardableResult
