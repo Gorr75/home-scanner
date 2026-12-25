@@ -61,6 +61,9 @@ Done. The outdoor site plan, including the earlier floor-plan and photos import 
 - Photo and drone textures on facade and roof faces, plus a scaled aerial ground underlay.
 - Blueprint PDF or image fallback with two-point scale, outline, wall height, and roof pitch.
 - Exterior in the 3D view, dollhouse, wall-tablet whole-house view, and first-person walk, including outdoor pins.
+- Yard cameras on the plan and the 3D view. A camera pin stores position, heading, field of view, and range, set with handles. The view cone draws faintly while editing. The pin links a `camera.*` entity and its person, vehicle, animal, motion, and event entities, suggested from the shared device or name prefix.
+- Live detection markers. When a linked person, vehicle, or animal detection turns on, one stylised marker appears inside that camera's cone, drifts gently, and fades after the detection clears. A tap opens the live camera thumbnail. The markers show in the home 3D view, wall-tablet mode, and walk mode. A Settings demo plays sample detections. With the demo off and no detection on, nothing appears.
+- Seasons. The outdoor lawn, vegetation, and daylight warmth follow the season from the date and the home's latitude, including the southern hemisphere. Snow covers the ground and roof when the weather entity reports snow and the temperature is below about 1°C, then lingers for a configurable time on top of the falling-snow particles. Settings can force a season for preview.
 
 ## Next
 
@@ -180,6 +183,7 @@ The groups come from products that already sit next to Home Assistant, from phon
 - [Jay Hickey's wall-mounted iPad](https://x.com/jayhickey/status/2135873544299172211) (23 Dec 2026): floating room pills, a fly-in that opens a room, glass controls, live cameras, porch events, weather, a calendar, and a bottom overlay bar. Wall-tablet mode in Next batch takes those spatial patterns. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card. A floor plan plus photos as a scan fallback is part of the outdoor site plan.
 - [Tyler Scott's family-app 3D dashboard](https://x.com/TylerScott4499/status/2136110396948013404) (24 Dec 2026): peel-back floors, room zoom, first-person Walk-Around mode, live device pins, and a sky synced to local weather (day, dusk, starry night, rain, snow). First-person walkthrough and the Phase 2 weather sky in Next batch take those. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
 - [Thorsten Ball's house photos and blueprint](https://x.com/thorstenball/status/2136480465544450458) (25 Dec 2026): ten house photos plus a blueprint PDF became a 3D house dashboard. Outdoor site plan takes the photo, drone, and blueprint path, and still prefers a LiDAR mesh when the phone can walk the outside.
+- [Hanteta's 3D Home Reality View](https://x.com/Hanteta_/status/2136429466830397654) (25 Dec 2026): five security cameras drive a 3D home view where passing cars and people show live, lights, the garage, and the front door stay linked, and snow, rain, and the seasons follow the weather. Yard cameras, detection markers, and seasons take that outdoor picture. Home Scanner keeps SceneKit on the device, places each camera by hand with a view cone, and draws one marker per camera per class from the detection state rather than tracking a path across the yard.
 
 ## What we keep
 

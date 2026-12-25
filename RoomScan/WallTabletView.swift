@@ -43,14 +43,19 @@ struct WallTabletView: View {
     @AppStorage(KioskPhase2Preference.eventZoomKey) private var eventZoomOn = true
     @AppStorage(KioskPhase2Preference.eventTimeoutKey) private var eventTimeout = KioskEventZoom.defaultTimeout
     @AppStorage(KioskPhase2Preference.eventCooldownKey) private var eventCooldown = KioskEventZoom.defaultCooldown
+    @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @State private var detectionMemory = YardDetectionMemory.empty
+    @State private var yardMarkers: [YardDetectionMarker] = []
+    @State private var snowMemory = YardPreference.loadSnowMemory()
 
     private var home: Home? { store.home(id: homeID) }
 
     private var pinRefreshID: String {
-        guard let pins = home?.pins else { return "" }
-        return pins.map { pin in
+        let pinPart = (home?.pins ?? []).map { pin in
             "\(pin.id.uuidString)|\(pin.entityId ?? "")"
         }.joined(separator: ",")
+        let cameraPart = (home?.placedYardCameras ?? []).flatMap(\.watchedEntityIDs).joined(separator: ",")
+        return pinPart + "|" + cameraPart
     }
 
     var body: some View {
@@ -69,6 +74,7 @@ struct WallTabletView: View {
                 }
                 .onChange(of: timeline.date) { _, now in
                     tickEventZoom(now: now)
+                    tickYard(now: now)
                 }
         }
         .background(Theme.charcoal.ignoresSafeArea())
@@ -137,7 +143,7 @@ struct WallTabletView: View {
         if case .valid(let id) = EntityIDRules.check(weatherEntity) {
             ids.append(id)
         }
-        return ids
+        return YardDetectionFeed.watchIDs(cameras: home?.placedYardCameras ?? [], extra: ids)
     }
 
     private var cameraTaskID: String {
@@ -154,11 +160,15 @@ struct WallTabletView: View {
                 pins: home.pins,
                 snapshots: pinBoard.snapshots
             )
-            let tint = DaylightScene.tint(
-                enabled: daylightEnabled,
-                previewHour: nil,
-                sun: pinBoard.sun,
-                now: now
+            let look = kioskSeasonLook(now: now, paused: idle.renderingPaused)
+            let tint = YardSeasonPaint.tint(
+                DaylightScene.tint(
+                    enabled: daylightEnabled,
+                    previewHour: nil,
+                    sun: pinBoard.sun,
+                    now: now
+                ),
+                look: look
             )
             let phase = tint?.phase ?? DaylightMath.tint(at: now).phase
             let sky = WeatherSky.look(
@@ -186,7 +196,13 @@ struct WallTabletView: View {
                     highlightedPinIDs: assist.highlight.pinIDs,
                     highlightedRoomIDs: assist.highlight.roomIDs,
                     exteriorHome: home,
-                    exteriorMesh: store.exteriorMesh(in: home)
+                    exteriorMesh: store.exteriorMesh(in: home),
+                    yardCameras: home.placedYardCameras,
+                    yardMarkers: yardMarkers,
+                    seasonLook: look,
+                    onOpenYardMarker: { marker in
+                        openYardMarker(marker, in: home)
+                    }
                 )
                 .ignoresSafeArea()
 
@@ -514,6 +530,12 @@ struct WallTabletView: View {
             in: home,
             extra: KioskPhase2Preference.loadCameras(homeID: home.id)
         )
+        for camera in home.placedYardCameras {
+            guard let entityId = camera.cameraEntityId else { continue }
+            if cameraLinks.contains(where: { $0.entityId == entityId }) { continue }
+            let roomId = home.rooms.first?.id ?? camera.id
+            cameraLinks.append(RoomCameraLink(roomId: roomId, entityId: entityId, name: camera.name))
+        }
         triggerMaps = KioskPhase2Preference.loadTriggers(homeID: home.id)
         pinBoard.watchExtra(watchIDs)
     }
@@ -544,6 +566,64 @@ struct WallTabletView: View {
             focusedRoomID = nil
             cameraToken += 1
         }
+    }
+
+    private func kioskSeasonLook(now: Date, paused: Bool) -> YardSeasonLook {
+        var memory = snowMemory
+        return YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: paused,
+            memory: &memory
+        )
+    }
+
+    private func tickYard(now: Date) {
+        guard let home else { return }
+        var memory = snowMemory
+        _ = YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: idle.renderingPaused,
+            memory: &memory
+        )
+        snowMemory = memory
+        YardPreference.saveSnowMemory(memory)
+        let cameras = YardDetectionFeed.cameras(in: home, demo: demoDetections)
+        let snapshots = YardDetectionFeed.snapshots(
+            live: pinBoard.snapshots,
+            cameras: cameras,
+            demo: demoDetections,
+            now: now
+        )
+        if !idle.renderingPaused,
+           eventZoomOn,
+           YardDetection.zoomRoom(cameras: cameras, snapshots: snapshots, memory: detectionMemory, now: now) != nil {
+            lastInteraction = now
+            idle = .awake
+        }
+        let observed = YardDetection.observe(
+            memory: detectionMemory,
+            cameras: cameras,
+            snapshots: snapshots,
+            now: now,
+            paused: idle.renderingPaused
+        )
+        detectionMemory = observed.0
+        yardMarkers = idle.renderingPaused ? yardMarkers : observed.1
+    }
+
+    private func openYardMarker(_ marker: YardDetectionMarker, in home: Home) {
+        wake()
+        guard let camera = home.placedYardCameras.first(where: { $0.id == marker.cameraId }),
+              let entityId = camera.cameraEntityId else { return }
+        enlargedCamera = RoomCameraLink(
+            roomId: home.rooms.first?.id ?? camera.id,
+            entityId: entityId,
+            name: camera.name
+        )
     }
 
     private func refreshAmbient() async {

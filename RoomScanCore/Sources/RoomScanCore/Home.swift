@@ -257,6 +257,8 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
     public var worldMap: ScanWorldMap?
     /// Outdoor LiDAR mesh, blueprint shell, textures, and alignment. Nil until someone scans or imports the outside.
     public var exterior: ExteriorSite?
+    /// Outdoor camera pins with a view cone. Nil until someone places a camera, so older files stay unchanged.
+    public var yardCameras: [YardCameraPin]?
 
     public init(
         id: UUID,
@@ -267,7 +269,8 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         pins: [DevicePin],
         structure: StructureLink? = nil,
         worldMap: ScanWorldMap? = nil,
-        exterior: ExteriorSite? = nil
+        exterior: ExteriorSite? = nil,
+        yardCameras: [YardCameraPin]? = nil
     ) {
         self.id = id
         self.name = name
@@ -278,6 +281,7 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         self.structure = structure
         self.worldMap = worldMap
         self.exterior = exterior
+        self.yardCameras = yardCameras
     }
 
     public func room(id: UUID) -> Room? {

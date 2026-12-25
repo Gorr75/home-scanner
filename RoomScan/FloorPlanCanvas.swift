@@ -56,6 +56,14 @@ struct FloorPlanCanvas: View {
     var onMeasurePoint: (Vec3) -> Void = { _ in }
     var onAnnotatePoint: (Vec3) -> Void = { _ in }
     var onSelectMarkup: (UUID) -> Void = { _ in }
+    var yardCameras: [YardCameraPin] = []
+    var selectedYardCameraID: UUID? = nil
+    var placingYardCamera: Bool = false
+    var yardMarkers: [YardDetectionMarker] = []
+    var onSelectYardCamera: (UUID?) -> Void = { _ in }
+    var onMoveYardCamera: (UUID, Double, Double) -> Void = { _, _, _ in }
+    var onCreateYardCamera: (Double, Double) -> Void = { _, _ in }
+    var onAdjustYardCamera: (YardCameraPin) -> Void = { _ in }
 
     @State private var userScale: Double = 1
     @State private var userOffset = CGSize.zero
@@ -64,6 +72,7 @@ struct FloorPlanCanvas: View {
     @State private var panOrigin = CGSize.zero
     @State private var movedDisplay: (id: UUID, x: Double, z: Double)?
     @State private var movedFurniture: (id: UUID, x: Double, z: Double)?
+    @State private var movedYardCamera: YardCameraPin?
     @State private var editPreview: EditPreview?
 
     private struct EditPreview {
@@ -79,6 +88,8 @@ struct FloorPlanCanvas: View {
         case furniture(UUID)
         case handle(UUID, PlanHandle)
         case opening(UUID, UUID)
+        case yardCamera(UUID)
+        case yardHandle(UUID, String)
     }
 
     /// The committed layers, with the in-progress drag drawn on top. Furniture stays on the layer.
@@ -168,6 +179,7 @@ struct FloorPlanCanvas: View {
                 if showPins {
                     drawPins(in: context, projector: projector)
                 }
+                drawYardCameras(in: context, projector: projector)
                 drawMarkup(in: context, projector: projector)
                 drawEditor(in: context, projector: projector)
                 if drawn.allSatisfy({ $0.plan.isEmpty }) {
@@ -245,6 +257,27 @@ struct FloorPlanCanvas: View {
                 case .furniture(let id):
                     let world = projector.world(screenX: value.location.x, screenY: value.location.y)
                     movedFurniture = (id, world.x, world.z)
+                case .yardCamera(let id):
+                    let world = projector.world(screenX: value.location.x, screenY: value.location.y)
+                    if var camera = displayedYardCamera(id) {
+                        camera.position.x = world.x
+                        camera.position.z = world.z
+                        movedYardCamera = camera
+                    }
+                case .yardHandle(let id, let kind):
+                    let world = projector.world(screenX: value.location.x, screenY: value.location.y)
+                    if var camera = displayedYardCamera(id) {
+                        let point = Vec3(x: world.x, y: 0, z: world.z)
+                        switch kind {
+                        case "heading":
+                            camera.heading = YardCameraCone.heading(from: camera, toward: point)
+                        case "range":
+                            camera.range = YardCameraCone.range(from: camera, to: point)
+                        default:
+                            camera.fieldOfView = YardCameraCone.fieldOfView(from: camera, to: point)
+                        }
+                        movedYardCamera = camera.clamped()
+                    }
                 case .pan:
                     userOffset = CGSize(
                         width: panOrigin.width + value.translation.width,
@@ -277,6 +310,8 @@ struct FloorPlanCanvas: View {
                         if let movedDisplay { commitMove(movedDisplay) }
                     case .furniture:
                         if let movedFurniture { commitFurniture(movedFurniture) }
+                    case .yardCamera, .yardHandle:
+                        if let movedYardCamera { onAdjustYardCamera(movedYardCamera) }
                     case .pan, .idle:
                         break
                     }
@@ -284,6 +319,7 @@ struct FloorPlanCanvas: View {
                 dragMode = .idle
                 movedDisplay = nil
                 movedFurniture = nil
+                movedYardCamera = nil
                 panOrigin = .zero
             }
     }
@@ -307,6 +343,12 @@ struct FloorPlanCanvas: View {
         }
         if showPins, !placingFurniture, let pin = hitPin(at: location, projector: projector) {
             return .pin(pin)
+        }
+        if let handle = hitYardHandle(at: location, projector: projector) {
+            return .yardHandle(handle.0, handle.1)
+        }
+        if let camera = hitYardCamera(at: location, projector: projector) {
+            return .yardCamera(camera)
         }
         panOrigin = userOffset
         return .pan
@@ -364,6 +406,21 @@ struct FloorPlanCanvas: View {
             onSelectFurniture(nil)
             return
         }
+        if let handle = hitYardHandle(at: location, projector: projector) {
+            onSelectYardCamera(handle.0)
+            return
+        }
+        if let camera = hitYardCamera(at: location, projector: projector) {
+            onSelectYardCamera(camera)
+            onSelectPin(nil)
+            onSelectFurniture(nil)
+            return
+        }
+        if placingYardCamera {
+            let world = projector.world(screenX: location.x, screenY: location.y)
+            onCreateYardCamera(world.x, world.z)
+            return
+        }
         if placingFurniture {
             let world = projector.world(screenX: location.x, screenY: location.y)
             onCreateFurniture(world.x, world.z)
@@ -376,6 +433,7 @@ struct FloorPlanCanvas: View {
         }
         onSelectPin(nil)
         onSelectFurniture(nil)
+        onSelectYardCamera(nil)
         onSelectRoom(nil)
         onSelectOpening(nil)
     }
@@ -990,6 +1048,79 @@ struct FloorPlanCanvas: View {
                 .foregroundStyle(palette.muted),
             at: point(screen)
         )
+    }
+
+    private func displayedYardCamera(_ id: UUID) -> YardCameraPin? {
+        if let movedYardCamera, movedYardCamera.id == id { return movedYardCamera }
+        return yardCameras.first { $0.id == id }
+    }
+
+    private func drawYardCameras(in context: GraphicsContext, projector: PlanProjector) {
+        let cameras = yardCameras.map { displayedYardCamera($0.id) ?? $0 }
+        for camera in cameras {
+            let selected = camera.id == selectedYardCameraID
+            if selected || placingYardCamera {
+                let polygon = YardCameraCone.polygon(camera: camera)
+                if polygon.count >= 3 {
+                    var path = Path()
+                    path.move(to: point(projector.screen(x: polygon[0].x, z: polygon[0].z)))
+                    for corner in polygon.dropFirst() {
+                        path.addLine(to: point(projector.screen(x: corner.x, z: corner.z)))
+                    }
+                    path.closeSubpath()
+                    context.fill(path, with: .color(palette.accent.opacity(0.12)))
+                    context.stroke(path, with: .color(palette.accent.opacity(0.45)), lineWidth: 1)
+                }
+            }
+            let screen = point(projector.screen(x: camera.position.x, z: camera.position.z))
+            let radius: CGFloat = selected ? 9 : 7
+            let rect = CGRect(x: screen.x - radius, y: screen.y - radius, width: radius * 2, height: radius * 2)
+            context.fill(Path(ellipseIn: rect), with: .color(Color(red: 0.35, green: 0.55, blue: 0.78)))
+            context.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: selected ? 2 : 1)
+            if selected {
+                for (kind, handle) in [
+                    ("heading", YardCameraCone.headingHandle(camera: camera)),
+                    ("range", YardCameraCone.rangeHandle(camera: camera)),
+                    ("fov", YardCameraCone.fieldOfViewHandle(camera: camera, side: 1))
+                ] {
+                    let handleScreen = point(projector.screen(x: handle.x, z: handle.z))
+                    let handleRect = CGRect(x: handleScreen.x - 6, y: handleScreen.y - 6, width: 12, height: 12)
+                    context.fill(Path(ellipseIn: handleRect), with: .color(Color(red: 0.98, green: 0.86, blue: 0.4)))
+                    _ = kind
+                }
+            }
+        }
+        for marker in yardMarkers where marker.opacity > 0.05 {
+            let screen = point(projector.screen(x: marker.position.x, z: marker.position.z))
+            let rect = CGRect(x: screen.x - 5, y: screen.y - 5, width: 10, height: 10)
+            context.fill(Path(ellipseIn: rect), with: .color(palette.ink.opacity(marker.opacity)))
+        }
+    }
+
+    private func hitYardCamera(at location: CGPoint, projector: PlanProjector) -> UUID? {
+        for camera in yardCameras {
+            let screen = point(projector.screen(x: camera.position.x, z: camera.position.z))
+            if hypot(screen.x - location.x, screen.y - location.y) < 16 {
+                return camera.id
+            }
+        }
+        return nil
+    }
+
+    private func hitYardHandle(at location: CGPoint, projector: PlanProjector) -> (UUID, String)? {
+        guard let id = selectedYardCameraID, let camera = displayedYardCamera(id) else { return nil }
+        let handles: [(String, Vec3)] = [
+            ("heading", YardCameraCone.headingHandle(camera: camera)),
+            ("range", YardCameraCone.rangeHandle(camera: camera)),
+            ("fov", YardCameraCone.fieldOfViewHandle(camera: camera, side: 1))
+        ]
+        for (kind, handle) in handles {
+            let screen = point(projector.screen(x: handle.x, z: handle.z))
+            if hypot(screen.x - location.x, screen.y - location.y) < 16 {
+                return (id, kind)
+            }
+        }
+        return nil
     }
 
     private func drawPins(in context: GraphicsContext, projector: PlanProjector) {

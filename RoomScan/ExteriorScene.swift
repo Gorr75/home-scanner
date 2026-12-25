@@ -16,7 +16,14 @@ enum ExteriorScene {
         let root = SCNNode()
         root.name = "exterior-root"
         if let mesh, !mesh.isEmpty {
-            root.addChildNode(meshNode(mesh.transformed(by: exterior.rigid)))
+            let aligned = SiteMeshSurveyor.classified(mesh.transformed(by: exterior.rigid))
+            root.addChildNode(meshNode(aligned.faces(classifiedAs: [.floor]), name: "exterior-ground", color: UIColor(red: 0.45, green: 0.52, blue: 0.38, alpha: 1)))
+            root.addChildNode(meshNode(aligned.faces(classifiedAs: [.vegetation]), name: "exterior-vegetation", color: UIColor(red: 0.32, green: 0.48, blue: 0.28, alpha: 1)))
+            root.addChildNode(meshNode(aligned.faces(classifiedAs: [.ceiling]), name: "exterior-roof", color: UIColor(red: 0.55, green: 0.42, blue: 0.36, alpha: 1)))
+            let rest = aligned.faces(classifiedAs: [.wall, .window, .door, .table, .seat, .none])
+            if !rest.isEmpty {
+                root.addChildNode(meshNode(rest, name: "exterior-mesh", color: UIColor(red: 0.62, green: 0.64, blue: 0.58, alpha: 1)))
+            }
         } else if !exterior.alignedWalls.isEmpty {
             for wall in exterior.alignedWalls {
                 root.addChildNode(wallNode(wall))
@@ -43,7 +50,7 @@ enum ExteriorScene {
         return "\(exterior.capturedAt.timeIntervalSince1970):\(exterior.transform.yaw):\(exterior.transform.translation.x):\(exterior.textures.count):\(exterior.underlay?.widthMeters ?? 0)"
     }
 
-    private static func meshNode(_ mesh: SiteMesh) -> SCNNode {
+    private static func meshNode(_ mesh: SiteMesh, name: String, color: UIColor) -> SCNNode {
         var vertices: [SCNVector3] = []
         var indices: [UInt32] = []
         for face in mesh.faces {
@@ -59,14 +66,15 @@ enum ExteriorScene {
         }
         let source = SCNGeometrySource(vertices: vertices)
         let data = indices.withUnsafeBufferPointer { Data(buffer: $0) }
-        let element = SCNGeometryElement(data: data, primitiveType: .triangles, primitiveCount: indices.count / 3, bytesPerIndex: 4)
+        let element = SCNGeometryElement(data: data, primitiveType: .triangles, primitiveCount: max(indices.count / 3, 0), bytesPerIndex: 4)
         let geometry = SCNGeometry(sources: [source], elements: [element])
         let material = SCNMaterial()
-        material.diffuse.contents = UIColor(red: 0.62, green: 0.64, blue: 0.58, alpha: 1)
+        material.diffuse.contents = color
         material.isDoubleSided = true
         geometry.materials = [material]
         let node = SCNNode(geometry: geometry)
-        node.name = "exterior-mesh"
+        node.name = name
+        node.isHidden = mesh.isEmpty
         return node
     }
 

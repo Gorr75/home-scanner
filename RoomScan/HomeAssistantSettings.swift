@@ -100,6 +100,11 @@ final class HomeAssistantSettings {
         return EntitySearch.rank(records, query: query)
     }
 
+    /// Full catalog for camera and detection linking. Ranked search stays capped.
+    func allEntities() async -> [HAEntityRecord] {
+        await loadRecords()
+    }
+
     func refreshEntities() async {
         cachedRecords = []
         cacheTime = nil

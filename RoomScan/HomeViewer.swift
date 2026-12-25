@@ -4,6 +4,7 @@ import RoomScanCore
 struct HomeViewer: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
+    @Environment(HomeAssistantSettings.self) private var assistant
     let homeID: UUID
     var showsPlan: Bool
     @StateObject private var assist = AssistSession()
@@ -33,15 +34,27 @@ struct HomeViewer: View {
     @State private var editingItem: InventoryRoute?
     @State private var showInventoryMarkers = false
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
+    @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @AppStorage(KioskPhase2Preference.weatherEntityKey) private var weatherEntity = ""
     @State private var showExterior = true
+    @State private var placingYardCamera = false
+    @State private var selectedYardCameraID: UUID?
+    @State private var yardEditor: YardCameraPin?
+    @State private var detectionMemory = YardDetectionMemory.empty
+    @State private var yardMarkers: [YardDetectionMarker] = []
+    @State private var snowMemory = YardPreference.loadSnowMemory()
+    @State private var weather: WeatherSample?
+    @State private var enlargedYardCamera: YardCameraPin?
+    @State private var yardCameraFeed = WallTabletCameraFeed()
 
     private var home: Home? { store.home(id: homeID) }
 
     private var pinRefreshID: String {
-        guard let pins = home?.pins else { return "" }
-        return pins.map { pin in
+        let pinPart = (home?.pins ?? []).map { pin in
             "\(pin.id.uuidString)|\(pin.entityId ?? "")"
         }.joined(separator: ",")
+        let cameraPart = (home?.placedYardCameras ?? []).flatMap(\.watchedEntityIDs).joined(separator: ",")
+        return pinPart + "|" + cameraPart
     }
 
     private func deviceKindLabel(_ kind: DeviceKind) -> some View {
@@ -89,6 +102,17 @@ struct HomeViewer: View {
                             Button(placing ? "Stop placing" : "Place a device") {
                                 placing.toggle()
                                 if placing {
+                                    placingFurniture = false
+                                    placingYardCamera = false
+                                    markup.tool = .off
+                                }
+                            }
+                        }
+                        if home.exterior != nil {
+                            Button(placingYardCamera ? "Stop placing a camera" : "Place a camera") {
+                                placingYardCamera.toggle()
+                                if placingYardCamera {
+                                    placing = false
                                     placingFurniture = false
                                     markup.tool = .off
                                 }
@@ -183,7 +207,33 @@ struct HomeViewer: View {
             }
         }
         .task(id: pinRefreshID) {
+            pinBoard.watchExtra(YardDetectionFeed.watchIDs(cameras: home?.placedYardCameras ?? []))
             await pinBoard.refresh(pins: home?.pins ?? [])
+            await refreshYardWeather()
+        }
+        .task(id: yardTick) {
+            while !Task.isCancelled {
+                tickYard(now: Date())
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(max(0.25, yardTick) * 1_000_000_000))
+                } catch {
+                    break
+                }
+            }
+        }
+        .sheet(item: $yardEditor) { camera in
+            YardCameraEditorSheet(
+                camera: camera,
+                onSave: { saveYardCamera($0) },
+                onDelete: { deleteYardCamera(camera.id) }
+            )
+        }
+        .fullScreenCover(item: $enlargedYardCamera) { camera in
+            WallTabletCameraFullScreen(
+                title: camera.name,
+                image: camera.cameraEntityId.flatMap { yardCameraFeed.image(for: $0) },
+                onClose: { enlargedYardCamera = nil }
+            )
         }
         .sheet(item: $editor) { pin in
             PinEditorSheet(
@@ -269,7 +319,7 @@ struct HomeViewer: View {
                 },
                 onMovePin: { id, x, z in move(id, x: x, z: z) },
                 onCreate: { x, z in create(in: home, x: x, z: z, y: placeKind.defaultHeight) },
-                planEditing: !placing && !placingFurniture && markup.tool == .off,
+                planEditing: !placing && !placingFurniture && !placingYardCamera && markup.tool == .off,
                 selectedRoomID: planEditor.selectedRoomID,
                 selectedOpeningID: planEditor.selectedOpeningID,
                 onSelectRoom: { id in
@@ -305,15 +355,31 @@ struct HomeViewer: View {
                 onAnnotatePoint: { point in
                     placeNote(at: point, in: home)
                 },
-                onSelectMarkup: { selectMarkup($0, in: home) }
+                onSelectMarkup: { selectMarkup($0, in: home) },
+                yardCameras: home.placedYardCameras,
+                selectedYardCameraID: selectedYardCameraID,
+                placingYardCamera: placingYardCamera,
+                yardMarkers: yardMarkers,
+                onSelectYardCamera: { id in
+                    selectedYardCameraID = id
+                    if let id, let camera = home.placedYardCameras.first(where: { $0.id == id }) {
+                        yardEditor = camera
+                    }
+                },
+                onCreateYardCamera: { x, z in placeYardCamera(x: x, z: z) },
+                onAdjustYardCamera: { saveYardCamera($0) }
             )
         } else {
-            TimelineView(.periodic(from: .now, by: 30)) { timeline in
-                let tint = DaylightScene.tint(
-                    enabled: daylightEnabled,
-                    previewHour: previewHour,
-                    sun: pinBoard.sun,
-                    now: timeline.date
+            TimelineView(.periodic(from: .now, by: yardTick)) { timeline in
+                let look = yardLook(now: timeline.date, paused: false)
+                let tint = YardSeasonPaint.tint(
+                    DaylightScene.tint(
+                        enabled: daylightEnabled,
+                        previewHour: previewHour,
+                        sun: pinBoard.sun,
+                        now: timeline.date
+                    ),
+                    look: look
                 )
                 RoomModelView(
                     layers: layers(home),
@@ -371,7 +437,23 @@ struct HomeViewer: View {
                     highlightedRoomIDs: assist.highlight.roomIDs,
                     exteriorHome: home,
                     exteriorMesh: store.exteriorMesh(in: home),
-                    showExterior: showExterior
+                    showExterior: showExterior,
+                    yardCameras: home.placedYardCameras,
+                    yardMarkers: yardMarkers,
+                    selectedYardCameraID: selectedYardCameraID,
+                    editingYardCamera: placingYardCamera || selectedYardCameraID != nil,
+                    placingYardCamera: placingYardCamera,
+                    seasonLook: look,
+                    onSelectYardCamera: { id in
+                        selectedYardCameraID = id
+                    },
+                    onPlaceYardCamera: { point in
+                        placeYardCamera(x: point.x, z: point.z)
+                    },
+                    onAdjustYardCamera: { saveYardCamera($0) },
+                    onOpenYardMarker: { marker in
+                        openYardMarker(marker, in: home)
+                    }
                 )
                 .overlay(alignment: .bottomLeading) {
                     AssistControl(
@@ -471,6 +553,9 @@ struct HomeViewer: View {
             }
             if placing {
                 return "Tap the plan to place a \(placeKind.label.lowercased()). Drag a dot to move it."
+            }
+            if placingYardCamera {
+                return "Tap the yard to place a camera. Drag the gold handles to set heading, field of view, and range."
             }
             if applied.changesDisplay && !applied.overlaps.isEmpty {
                 return overlapCaption(applied, in: home)
@@ -798,6 +883,94 @@ struct HomeViewer: View {
             editingNote = found.note
         } else if let found = home.inventoryItem(id: id) {
             editingItem = InventoryRoute(roomID: found.roomID, item: found.item)
+        }
+    }
+
+    private var yardTick: TimeInterval {
+        (home?.placedYardCameras.isEmpty == false || demoDetections) ? 0.35 : 30
+    }
+
+    private func yardLook(now: Date, paused: Bool) -> YardSeasonLook {
+        var memory = snowMemory
+        return YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: paused,
+            memory: &memory
+        )
+    }
+
+    private func tickYard(now: Date) {
+        guard let home else { return }
+        var memory = snowMemory
+        _ = YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: false,
+            memory: &memory
+        )
+        snowMemory = memory
+        YardPreference.saveSnowMemory(memory)
+        let cameras = YardDetectionFeed.cameras(in: home, demo: demoDetections)
+        let snapshots = YardDetectionFeed.snapshots(
+            live: pinBoard.snapshots,
+            cameras: cameras,
+            demo: demoDetections,
+            now: now
+        )
+        let observed = YardDetection.observe(
+            memory: detectionMemory,
+            cameras: cameras,
+            snapshots: snapshots,
+            now: now,
+            paused: false
+        )
+        detectionMemory = observed.0
+        yardMarkers = observed.1
+    }
+
+    private func placeYardCamera(x: Double, z: Double) {
+        let camera = YardCameraPin.placed(x: x, z: z)
+        saveYardCamera(camera)
+        selectedYardCameraID = camera.id
+        yardEditor = camera
+        placingYardCamera = false
+    }
+
+    private func saveYardCamera(_ camera: YardCameraPin) {
+        mutate { $0.upsertYardCamera(camera) }
+        selectedYardCameraID = camera.id
+    }
+
+    private func deleteYardCamera(_ id: UUID) {
+        mutate { $0.deleteYardCamera(id: id) }
+        if selectedYardCameraID == id { selectedYardCameraID = nil }
+    }
+
+    private func openYardMarker(_ marker: YardDetectionMarker, in home: Home) {
+        guard let camera = home.placedYardCameras.first(where: { $0.id == marker.cameraId }) else { return }
+        enlargedYardCamera = camera
+        if let entityId = camera.cameraEntityId {
+            yardCameraFeed.start(
+                entityIds: [entityId],
+                client: assistant.makeClient(),
+                interval: 2.5,
+                paused: false
+            )
+        }
+    }
+
+    private func refreshYardWeather() async {
+        guard assistant.isConfigured, let client = assistant.makeClient() else {
+            weather = nil
+            return
+        }
+        if case .valid(let id) = EntityIDRules.check(weatherEntity) {
+            weather = try? await client.weather(entityId: id)
+        } else {
+            weather = nil
         }
     }
 
