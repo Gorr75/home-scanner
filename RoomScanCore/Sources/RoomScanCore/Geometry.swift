@@ -37,6 +37,16 @@ enum Trig {
         Musl.atan2(y, x)
         #endif
     }
+
+    static func tan(_ value: Double) -> Double {
+        #if canImport(Darwin)
+        Darwin.tan(value)
+        #elseif canImport(Glibc)
+        Glibc.tan(value)
+        #else
+        Musl.tan(value)
+        #endif
+    }
 }
 
 public struct AABB: Equatable, Sendable {

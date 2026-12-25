@@ -31,6 +31,18 @@ public enum FloorPlanGLB {
     }
 
     public static func data(for layers: [DrawnLayer], textures: [AppliedTexture] = []) -> Data {
+        data(for: layers, textures: textures, exterior: nil, exteriorTextures: [])
+    }
+
+    public static func data(
+        for layers: [DrawnLayer],
+        textures: [AppliedTexture] = [],
+        exterior: SiteMesh?,
+        exteriorTransform: RigidYaw = .identity,
+        exteriorTextures: [AppliedExteriorTexture] = [],
+        underlayJPEG: Data? = nil,
+        underlay: AerialUnderlay? = nil
+    ) -> Data {
         let assembled = ModelAssembly.buckets(for: layers)
         var primitives: [GLBPrimitive] = assembled.floors.map { GLBPrimitive(mesh: $0.mesh, shade: $0.shade) }
         primitives.append(GLBPrimitive(mesh: assembled.walls, color: [0.93, 0.91, 0.86, 1.0], roughness: 0.85))
@@ -39,10 +51,28 @@ public enum FloorPlanGLB {
         primitives.append(contentsOf: assembled.furniture.map {
             GLBPrimitive(mesh: $0.mesh, shade: $0.shade, name: $0.name)
         })
-        return GLBEncoder.encode(
-            primitives: primitives,
-            textured: texturedQuads(layers: layers, textures: textures)
-        )
+        if let exterior, !exterior.isEmpty {
+            let classified = SiteMeshSurveyor.classified(exterior).transformed(by: exteriorTransform)
+            primitives.append(GLBPrimitive(
+                mesh: ExteriorExport.triangleMesh(classified),
+                color: [0.62, 0.64, 0.58, 1.0],
+                roughness: 0.9,
+                name: "exterior"
+            ))
+        }
+        var quads = texturedQuads(layers: layers, textures: textures)
+        for texture in exteriorTextures where texture.corners.count == 4 && texture.surfaceCorners.count == 4 {
+            let corners = texture.surfaceCorners.map { exteriorTransform.applying($0) }
+            quads.append(TexturedQuad(corners: corners, imageCorners: texture.corners, jpeg: texture.jpeg))
+        }
+        if let underlay, let underlayJPEG, !underlayJPEG.isEmpty {
+            quads.append(TexturedQuad(
+                corners: ExteriorExport.underlayCorners(underlay),
+                imageCorners: TextureProjection.fullFrameCorners(),
+                jpeg: underlayJPEG
+            ))
+        }
+        return GLBEncoder.encode(primitives: primitives, textured: quads)
     }
 
     private static func texturedQuads(layers: [DrawnLayer], textures: [AppliedTexture]) -> [TexturedQuad] {
@@ -205,6 +235,10 @@ struct TriangleMesh {
                 normal: Vec3(x: 0, y: -1, z: 0)
             )
         }
+    }
+
+    mutating func addFace(_ a: Vec3, _ b: Vec3, _ c: Vec3, normal: Vec3) {
+        addTriangle(a, b, c, normal: normal)
     }
 
     private mutating func addTriangle(_ a: Vec3, _ b: Vec3, _ c: Vec3, normal: Vec3) {

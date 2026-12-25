@@ -33,6 +33,10 @@ struct WalkModeSceneView: UIViewRepresentable {
     var daylight: DaylightTint?
     var onTogglePin: (UUID) -> Void
     var onPose: (WalkPose) -> Void
+    var exteriorHome: Home? = nil
+    var exteriorMesh: SiteMesh? = nil
+
+    @Environment(HomeStore.self) private var walkStore
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -64,13 +68,16 @@ struct WalkModeSceneView: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.sceneView = view
         view.delegate = context.coordinator
-        let signature = Self.structureSignature(layers)
+        let signature = Self.structureSignature(layers) + ExteriorScene.signature(home: exteriorHome, visible: exteriorHome?.exterior != nil)
         if context.coordinator.signature != signature || view.scene == nil {
             let scene = SCNScene()
             scene.background.contents = view.backgroundColor
             let model = SCNNode()
             model.name = "walk-model"
             addProceduralGeometry(to: model)
+            if let home = exteriorHome {
+                ExteriorScene.add(to: model, home: home, mesh: exteriorMesh, store: walkStore, visible: true)
+            }
             scene.rootNode.addChildNode(model)
             view.scene = scene
             context.coordinator.signature = signature

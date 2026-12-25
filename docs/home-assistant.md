@@ -240,4 +240,4 @@ Keychain item:
 
 Cover and lock keep their Home Assistant states (`open` / `closed`, `locked` / `unlocked`). The app does not toggle those domains. The base URL and the token stay out of `home.json`.
 
-The format id stays `roomscan.home`. The app on the home screen is Home Scanner. Outdoor site plans are a later addition and are not part of this file yet. See [roadmap.md](roadmap.md).
+The format id stays `roomscan.home`. The app on the home screen is Home Scanner. An optional `home.exterior` object records the outdoor mesh paths, alignment, textures, underlay, and blueprint shell. It is omitted until a site exists. The home `model.glb` includes that exterior when one is saved. `exterior.glb`, `exterior.usdz`, and `exterior.ply` stay on the phone and in the share zip. They are not uploaded, because the integration accepts only the known layout, model, plate, note, and inventory names. See [roadmap.md](roadmap.md).

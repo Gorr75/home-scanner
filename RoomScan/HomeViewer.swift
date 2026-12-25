@@ -33,6 +33,7 @@ struct HomeViewer: View {
     @State private var editingItem: InventoryRoute?
     @State private var showInventoryMarkers = false
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
+    @State private var showExterior = true
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -121,6 +122,11 @@ struct HomeViewer: View {
                         if !showsPlan {
                             Button(dollhouse ? "Show this floor" : "Dollhouse") {
                                 dollhouse.toggle()
+                            }
+                        }
+                        if home.exterior != nil {
+                            Button(showExterior ? "Hide exterior" : "Show exterior") {
+                                showExterior.toggle()
                             }
                         }
                         if !home.rooms.isEmpty {
@@ -362,7 +368,10 @@ struct HomeViewer: View {
                     },
                     onSelectMarkup: { selectMarkup($0, in: home) },
                     highlightedPinIDs: assist.highlight.pinIDs,
-                    highlightedRoomIDs: assist.highlight.roomIDs
+                    highlightedRoomIDs: assist.highlight.roomIDs,
+                    exteriorHome: home,
+                    exteriorMesh: store.exteriorMesh(in: home),
+                    showExterior: showExterior
                 )
                 .overlay(alignment: .bottomLeading) {
                     AssistControl(
@@ -665,6 +674,25 @@ struct HomeViewer: View {
 
     private func create(in home: Home, x: Double, z: Double, y: Double) {
         let drawn = layers(home)
+        let insideRoom = drawn.contains { layer in
+            let box = FloorPlanGeometry.bounds(of: layer.plan).translated(by: layer.offset)
+            return x >= box.min.x - 0.35 && x <= box.max.x + 0.35 && z >= box.min.z - 0.35 && z <= box.max.z + 0.35
+        }
+        if !insideRoom, home.exterior != nil {
+            let pin = DevicePin(
+                id: UUID(),
+                roomId: nil,
+                name: placeKind.label,
+                kind: placeKind,
+                entityId: nil,
+                position: Vec3(x: x, y: y, z: z)
+            )
+            save(pin)
+            selectedPinID = pin.id
+            editor = pin
+            placing = false
+            return
+        }
         guard let roomId = PlanLayers.roomID(containingX: x, z: z, in: drawn) else { return }
         var pin = DevicePin.placed(in: roomId, kind: placeKind, x: x, z: z)
         pin.position.y = y

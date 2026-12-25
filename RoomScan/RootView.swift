@@ -16,6 +16,7 @@ struct RootView: View {
     @State private var selection: UUID?
     @State private var path: [AppRoute] = []
     @State private var resumeLaunch: ScanLaunch?
+    @State private var resumeOutdoor: OutdoorScanLaunch?
     @State private var savingRecovery = false
     @State private var recoveryError: String?
     @State private var nudge: NudgeRequest?
@@ -62,6 +63,24 @@ struct RootView: View {
         .fullScreenCover(item: $resumeLaunch, onDismiss: { store.refreshRecovery() }) { launch in
             ScanRoomView(launch: launch) { resumeLaunch = nil }
         }
+        .alert("Outdoor scan interrupted", isPresented: outdoorRecoveryPresented) {
+            if let offer = store.outdoorRecovery, offer.homeName != nil {
+                Button("Resume") {
+                    resumeOutdoor = OutdoorScanLaunch(homeID: offer.checkpoint.homeId, resumeID: offer.checkpoint.id)
+                }
+                Button("Save what was captured") { saveOutdoorRecovery(offer) }
+            }
+            Button("Discard", role: .destructive) {
+                if let offer = store.outdoorRecovery {
+                    try? store.discardOutdoorCheckpoint(id: offer.checkpoint.id)
+                }
+            }
+        } message: {
+            Text(store.outdoorRecovery?.summary ?? "")
+        }
+        .fullScreenCover(item: $resumeOutdoor, onDismiss: { store.refreshRecovery() }) { launch in
+            OutdoorScanView(launch: launch) { resumeOutdoor = nil }
+        }
         .sheet(item: $nudge) { request in
             RoomNudgeSheet(homeID: request.homeID, roomIDs: request.roomIDs, sharesSpace: request.sharesSpace)
         }
@@ -87,6 +106,28 @@ struct RootView: View {
             get: { store.recovery != nil && resumeLaunch == nil && !savingRecovery && nudge == nil },
             set: { _ in }
         )
+    }
+
+    private var outdoorRecoveryPresented: Binding<Bool> {
+        Binding(
+            get: { store.recovery == nil && store.outdoorRecovery != nil && resumeOutdoor == nil && resumeLaunch == nil },
+            set: { _ in }
+        )
+    }
+
+    private func saveOutdoorRecovery(_ offer: OutdoorRecoveryOffer) {
+        let mesh = store.outdoorCheckpoints.assembledMesh(offer.checkpoint)
+        do {
+            try store.saveOutdoorMesh(
+                homeId: offer.checkpoint.homeId,
+                mesh: mesh,
+                sharesWorldMap: offer.checkpoint.sharesHomeMap,
+                pointCloud: nil
+            )
+            try store.discardOutdoorCheckpoint(id: offer.checkpoint.id)
+        } catch {
+            recoveryError = error.localizedDescription
+        }
     }
 
     private func resume(_ offer: ScanRecoveryOffer) {

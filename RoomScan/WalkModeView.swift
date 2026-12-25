@@ -78,7 +78,9 @@ struct WalkModeView: View {
                     controls: controls,
                     daylight: tint,
                     onTogglePin: { togglePin($0, in: home) },
-                    onPose: { pose = $0 }
+                    onPose: { pose = $0 },
+                    exteriorHome: home,
+                    exteriorMesh: store.exteriorMesh(in: home)
                 )
                 .ignoresSafeArea()
 

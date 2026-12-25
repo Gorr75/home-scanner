@@ -1,21 +1,24 @@
 # Outdoor site plan
 
-Feature order for the app lives in [ROADMAP.md](../ROADMAP.md). This note is only the outdoor design. It is not built.
+Feature order for the app lives in [ROADMAP.md](../ROADMAP.md). This note is the outdoor design. The app now captures and draws that site.
 
 ## Outdoor mode
 
-A yard, drive, or facade is not a RoomPlan room. A later version can add it as a second way to fill a home, without changing device pins or the `roomscan.home` envelope.
+A yard, drive, or facade is not a RoomPlan room. The home keeps indoor rooms as RoomPlan captures. The outside is another child of the home.
 
-Two pieces:
+Two capture paths:
 
-- **Scene mesh.** A generic ARKit scene reconstruction, using the LiDAR mesh rather than RoomPlan's walls, doors, and furniture. The result is a site mesh the person can orbit, with the same pin placement as a room (a name, a type, an optional `entity_id`, and a position in meters, Y up).
-- **Site-plan underlay.** Import an aerial orthophoto or a drone image and lay it in the XZ plane under that mesh. The person sets scale and origin so the photo lines up with the scan. The floor-plan view draws the image first, then pins.
+- **Scene mesh.** ARKit world tracking with `sceneReconstruction = .meshWithClassification` and scene depth. The person walks the facade, roof edge, and ground. The mesh keeps classification (wall, floor, ceiling, and vegetation inferred for unclassified outdoor cover). Capture writes mesh chunks while the walk is open, so a crash keeps what was scanned. The saved files are `exterior/mesh.json`, `exterior.glb`, `exterior.usdz`, and an optional coloured `exterior.ply`.
+- **Blueprint fallback.** A floor-plan PDF or image, scaled from two points and a known distance. The outline is traced, or the indoor room outlines are reused, then extruded with a wall height and roof pitch.
 
-What stays the same when this exists:
+Photos from the library or Files, including drone shots, project onto facade and roof faces. EXIF GPS, altitude, and DJI gimbal pitch are read when present. A top-down aerial photo can sit on the ground under the footprint, scaled and rotated.
 
-- A home is still the document. Rooms stay RoomPlan captures. An outdoor site would be another child of the home, not a fake room with invented walls.
-- Pins keep `room_id` for indoor devices. A site pin would point at the site instead of a room.
+Alignment stores a yaw, translation, and height on the home. A shared ARKit world map is the first guess when the outdoor walk locked to the indoor map. Otherwise the exterior footprint is fitted to the indoor room outlines, and the plan tools finish the placement.
+
+What stays the same:
+
+- A home is still the document. Rooms stay RoomPlan captures.
+- Indoor pins keep `room_id`. An outdoor pin uses a null `room_id` and a position on the exterior.
 - `HomeStateProvider` does not care whether a pin was placed indoors or outdoors.
-- The JSON format gains an optional site and underlay. Readers of version 1 ignore unknown keys, but a site that must be drawn would be a new format version, not a silent change to version 1.
-
-No ARKit mesh capture, no photo import, and no new JSON fields are in the app today.
+- `layout.json` stays `roomscan.home` version 1. The optional `exterior` object is omitted until a site exists. Readers that ignore unknown keys keep working.
+- Home Assistant upload stays `layout.json`, `model.glb`, and optional `model.usdz`. The home `model.glb` includes the exterior mesh. `exterior.glb` is kept out of the upload, like `pointcloud.ply`, because the integration rejects unknown filenames.

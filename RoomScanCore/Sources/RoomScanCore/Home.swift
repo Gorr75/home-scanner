@@ -255,6 +255,8 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
     public var structure: StructureLink?
     /// Saved ARWorldMap for this home. Nil on homes scanned before place-lock existed.
     public var worldMap: ScanWorldMap?
+    /// Outdoor LiDAR mesh, blueprint shell, textures, and alignment. Nil until someone scans or imports the outside.
+    public var exterior: ExteriorSite?
 
     public init(
         id: UUID,
@@ -264,7 +266,8 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         rooms: [Room],
         pins: [DevicePin],
         structure: StructureLink? = nil,
-        worldMap: ScanWorldMap? = nil
+        worldMap: ScanWorldMap? = nil,
+        exterior: ExteriorSite? = nil
     ) {
         self.id = id
         self.name = name
@@ -274,6 +277,7 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         self.pins = pins
         self.structure = structure
         self.worldMap = worldMap
+        self.exterior = exterior
     }
 
     public func room(id: UUID) -> Room? {

@@ -184,7 +184,9 @@ struct WallTabletView: View {
                     onTogglePin: { togglePin($0, in: home) },
                     onProjectPills: { pillPoints = $0 },
                     highlightedPinIDs: assist.highlight.pinIDs,
-                    highlightedRoomIDs: assist.highlight.roomIDs
+                    highlightedRoomIDs: assist.highlight.roomIDs,
+                    exteriorHome: home,
+                    exteriorMesh: store.exteriorMesh(in: home)
                 )
                 .ignoresSafeArea()
 

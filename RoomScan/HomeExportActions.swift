@@ -8,7 +8,10 @@ enum HomeExportActions {
             for: home,
             usdzFiles: store.usdzFiles(in: home),
             textures: store.appliedTextures(in: home),
-            media: store.mediaFiles(in: home)
+            media: store.mediaFiles(in: home),
+            exteriorMesh: store.exteriorMesh(in: home),
+            exteriorTextures: store.appliedExteriorTextures(in: home),
+            underlayJPEG: store.underlayJPEG(in: home)
         ).map { package in
             package.withPlates(plates(for: package))
         }
@@ -31,7 +34,10 @@ enum HomeExportActions {
             usdzFiles: store.usdzFiles(in: home),
             textures: store.appliedTextures(in: home),
             media: store.mediaFiles(in: home),
-            plyFiles: store.plyFiles(in: home)
+            plyFiles: store.plyFiles(in: home),
+            exteriorMesh: store.exteriorMesh(in: home),
+            exteriorTextures: store.appliedExteriorTextures(in: home),
+            underlayJPEG: store.underlayJPEG(in: home)
         )
         var name = home.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = "Home" }
@@ -56,7 +62,10 @@ enum HomeExportActions {
             for: home,
             usdzFiles: store.usdzFiles(in: home),
             textures: store.appliedTextures(in: home),
-            media: store.mediaFiles(in: home)
+            media: store.mediaFiles(in: home),
+            exteriorMesh: store.exteriorMesh(in: home),
+            exteriorTextures: store.appliedExteriorTextures(in: home),
+            underlayJPEG: store.underlayJPEG(in: home)
         )
         let package: ScanPackage
         if let roomID {
