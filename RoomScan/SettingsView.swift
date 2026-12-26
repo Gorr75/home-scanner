@@ -24,6 +24,12 @@ struct SettingsView: View {
     @AppStorage(KioskPhase2Preference.eventZoomKey) private var eventZoomOn = true
     @AppStorage(KioskPhase2Preference.eventTimeoutKey) private var eventTimeout = KioskEventZoom.defaultTimeout
     @AppStorage(KioskPhase2Preference.eventCooldownKey) private var eventCooldown = KioskEventZoom.defaultCooldown
+    @AppStorage(YardPreference.seasonChoiceKey) private var seasonChoice = YardSeasonChoice.automatic.rawValue
+    @AppStorage(YardPreference.latitudeKey) private var yardLatitude = SeasonMath.fallbackLatitude
+    @AppStorage(YardPreference.latitudeSetKey) private var latitudeSet = false
+    @AppStorage(YardPreference.snowLingerKey) private var snowLinger = SeasonMath.defaultLinger
+    @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @State private var latitudeReader = YardLatitudeReader()
 
     var body: some View {
         NavigationStack {
@@ -135,6 +141,43 @@ struct SettingsView: View {
                     Text("The clock stays on the kiosk with no Home Assistant connection. Weather, calendar, live cameras, event zoom, and rain or snow need a connection. Link cameras and triggers from the sliders button on the wall-tablet screen. The sky still follows the clock or sun.sun when weather is missing.")
                 }
                 Section {
+                    Picker("Season", selection: $seasonChoice) {
+                        ForEach(YardSeasonChoice.allCases, id: \.self) { choice in
+                            Text(choice.label).tag(choice.rawValue)
+                        }
+                    }
+                    HStack {
+                        Text("Latitude")
+                        Spacer()
+                        TextField("59.3", value: $yardLatitude, format: .number.precision(.fractionLength(2)))
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                            .onChange(of: yardLatitude) { _, value in
+                                YardPreference.storeLatitude(value)
+                                latitudeSet = true
+                            }
+                    }
+                    Button("Use this device's location") {
+                        latitudeReader.request { value in
+                            yardLatitude = value
+                            latitudeSet = true
+                        }
+                    }
+                    Picker("Snow stays", selection: $snowLinger) {
+                        Text("30 minutes").tag(TimeInterval(30 * 60))
+                        Text("1 hour").tag(TimeInterval(60 * 60))
+                        Text("2 hours").tag(TimeInterval(2 * 60 * 60))
+                        Text("6 hours").tag(TimeInterval(6 * 60 * 60))
+                        Text("12 hours").tag(TimeInterval(12 * 60 * 60))
+                    }
+                    Toggle("Play sample detections", isOn: $demoDetections)
+                } header: {
+                    Text("Yard, seasons, and cameras")
+                } footer: {
+                    Text("The outdoor lawn and plants follow the season from the date and this latitude. South of the equator the seasons reverse. Snow covers the ground and roof when the weather entity reports snow and the temperature is below about 1°C, then stays for the linger time. Sample detections place a person, a vehicle, and an animal in each camera cone so you can preview the markers with no Home Assistant connection. Place cameras from the 3D model or the floor plan.")
+                }
+                Section {
                     Text("Turn on Guided Access in iOS Settings, then start it from the wall-tablet screen. Hide the status bar, and set Auto-Lock to Never so the iPad stays on the house. Single App Mode on a supervised iPad does the same job.")
                     Text("On Home Assistant, make a panel dashboard (`panel: true`) whose only card is `custom:home-scanner-card`. The card uses the dashboard session. The long-lived token stays in the Keychain on this device.")
                 } header: {
@@ -165,6 +208,12 @@ struct SettingsView: View {
         .onAppear {
             if urlDraft.isEmpty {
                 urlDraft = assistant.baseURLText
+            }
+            if !latitudeSet {
+                latitudeReader.request { value in
+                    yardLatitude = value
+                    latitudeSet = true
+                }
             }
         }
     }

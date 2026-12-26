@@ -10,6 +10,7 @@ enum WalkPreference {
 struct WalkModeView: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
+    @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(\.dismiss) private var dismiss
 
     let homeID: UUID
@@ -25,14 +26,23 @@ struct WalkModeView: View {
     @State private var stick = CGSize.zero
     @AppStorage(WalkPreference.eyeHeightKey) private var eyeHeight = WalkCollision.defaultEyeHeight
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
+    @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @AppStorage(KioskPhase2Preference.weatherEntityKey) private var weatherEntity = ""
+    @State private var detectionMemory = YardDetectionMemory.empty
+    @State private var yardMarkers: [YardDetectionMarker] = []
+    @State private var snowMemory = YardPreference.loadSnowMemory()
+    @State private var weather: WeatherSample?
+    @State private var enlargedYardCamera: YardCameraPin?
+    @State private var yardCameraFeed = WallTabletCameraFeed()
 
     private var home: Home? { store.home(id: homeID) }
 
     private var pinRefreshID: String {
-        guard let pins = home?.pins else { return "" }
-        return pins.map { pin in
+        let pinPart = (home?.pins ?? []).map { pin in
             "\(pin.id.uuidString)|\(pin.entityId ?? "")"
         }.joined(separator: ",")
+        let cameraPart = (home?.placedYardCameras ?? []).flatMap(\.watchedEntityIDs).joined(separator: ",")
+        return pinPart + "|" + cameraPart
     }
 
     var body: some View {
@@ -46,7 +56,26 @@ struct WalkModeView: View {
         .background(Theme.charcoal.ignoresSafeArea())
         .statusBarHidden(true)
         .task(id: pinRefreshID) {
+            pinBoard.watchExtra(YardDetectionFeed.watchIDs(cameras: home?.placedYardCameras ?? []))
             await pinBoard.refresh(pins: home?.pins ?? [])
+            await refreshYardWeather()
+        }
+        .task {
+            while !Task.isCancelled {
+                tickYard(now: Date())
+                do {
+                    try await Task.sleep(nanoseconds: 350_000_000)
+                } catch {
+                    break
+                }
+            }
+        }
+        .fullScreenCover(item: $enlargedYardCamera) { camera in
+            WallTabletCameraFullScreen(
+                title: camera.name,
+                image: camera.cameraEntityId.flatMap { yardCameraFeed.image(for: $0) },
+                onClose: { enlargedYardCamera = nil }
+            )
         }
         .onAppear {
             controls.eyeHeight = WalkCollision.clampEyeHeight(eyeHeight)
@@ -61,12 +90,16 @@ struct WalkModeView: View {
         let world = WalkLayout.world(for: home)
         let layers = PlanLayers.kiosk(home)
         let start = pose ?? WalkLayout.startPose(in: home, roomID: startRoomID, eyeHeight: eyeHeight)
-        TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            let tint = DaylightScene.tint(
-                enabled: daylightEnabled,
-                previewHour: nil,
-                sun: pinBoard.sun,
-                now: timeline.date
+        TimelineView(.periodic(from: .now, by: 0.35)) { timeline in
+            let look = walkSeasonLook(now: timeline.date)
+            let tint = YardSeasonPaint.tint(
+                DaylightScene.tint(
+                    enabled: daylightEnabled,
+                    previewHour: nil,
+                    sun: pinBoard.sun,
+                    now: timeline.date
+                ),
+                look: look
             )
             ZStack {
                 WalkModeSceneView(
@@ -80,7 +113,13 @@ struct WalkModeView: View {
                     onTogglePin: { togglePin($0, in: home) },
                     onPose: { pose = $0 },
                     exteriorHome: home,
-                    exteriorMesh: store.exteriorMesh(in: home)
+                    exteriorMesh: store.exteriorMesh(in: home),
+                    yardCameras: home.placedYardCameras,
+                    yardMarkers: yardMarkers,
+                    seasonLook: look,
+                    onOpenYardMarker: { marker in
+                        openYardMarker(marker, in: home)
+                    }
                 )
                 .ignoresSafeArea()
 
@@ -276,5 +315,71 @@ struct WalkModeView: View {
         guard let pin = home.pins.first(where: { $0.id == id }) else { return }
         guard pinBoard.snapshot(for: pin)?.isToggleable == true else { return }
         Task { await pinBoard.toggle(pin) }
+    }
+
+    private func walkSeasonLook(now: Date) -> YardSeasonLook {
+        var memory = snowMemory
+        return YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: false,
+            memory: &memory
+        )
+    }
+
+    private func tickYard(now: Date) {
+        guard let home else { return }
+        var memory = snowMemory
+        _ = YardSeasonPaint.look(
+            now: now,
+            weather: weather,
+            connected: assistant.isConfigured,
+            paused: false,
+            memory: &memory
+        )
+        snowMemory = memory
+        YardPreference.saveSnowMemory(memory)
+        let cameras = YardDetectionFeed.cameras(in: home, demo: demoDetections)
+        let snapshots = YardDetectionFeed.snapshots(
+            live: pinBoard.snapshots,
+            cameras: cameras,
+            demo: demoDetections,
+            now: now
+        )
+        let observed = YardDetection.observe(
+            memory: detectionMemory,
+            cameras: cameras,
+            snapshots: snapshots,
+            now: now,
+            paused: false
+        )
+        detectionMemory = observed.0
+        yardMarkers = observed.1
+    }
+
+    private func openYardMarker(_ marker: YardDetectionMarker, in home: Home) {
+        guard let camera = home.placedYardCameras.first(where: { $0.id == marker.cameraId }) else { return }
+        enlargedYardCamera = camera
+        if let entityId = camera.cameraEntityId {
+            yardCameraFeed.start(
+                entityIds: [entityId],
+                client: assistant.makeClient(),
+                interval: 2.5,
+                paused: false
+            )
+        }
+    }
+
+    private func refreshYardWeather() async {
+        guard assistant.isConfigured, let client = assistant.makeClient() else {
+            weather = nil
+            return
+        }
+        if case .valid(let id) = EntityIDRules.check(weatherEntity) {
+            weather = try? await client.weather(entityId: id)
+        } else {
+            weather = nil
+        }
     }
 }

@@ -61,6 +61,16 @@ struct RoomModelView: UIViewRepresentable {
     var exteriorHome: Home? = nil
     var exteriorMesh: SiteMesh? = nil
     var showExterior: Bool = true
+    var yardCameras: [YardCameraPin] = []
+    var yardMarkers: [YardDetectionMarker] = []
+    var selectedYardCameraID: UUID? = nil
+    var editingYardCamera: Bool = false
+    var placingYardCamera: Bool = false
+    var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
+    var onSelectYardCamera: (UUID?) -> Void = { _ in }
+    var onPlaceYardCamera: (Vec3) -> Void = { _ in }
+    var onAdjustYardCamera: (YardCameraPin) -> Void = { _ in }
+    var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -82,6 +92,11 @@ struct RoomModelView: UIViewRepresentable {
         pan.cancelsTouchesInView = false
         view.addGestureRecognizer(pan)
         context.coordinator.furniturePan = pan
+        let yardPan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.draggedYard(_:)))
+        yardPan.delegate = context.coordinator
+        yardPan.cancelsTouchesInView = false
+        view.addGestureRecognizer(yardPan)
+        context.coordinator.yardPan = yardPan
         view.delegate = context.coordinator
         return view
     }
@@ -92,6 +107,11 @@ struct RoomModelView: UIViewRepresentable {
         view.delegate = context.coordinator
         if let pan = context.coordinator.furniturePan {
             for gesture in view.gestureRecognizers ?? [] where gesture !== pan && gesture is UIPanGestureRecognizer {
+                gesture.require(toFail: pan)
+            }
+        }
+        if let pan = context.coordinator.yardPan {
+            for gesture in view.gestureRecognizers ?? [] where gesture !== pan && gesture !== context.coordinator.furniturePan && gesture is UIPanGestureRecognizer {
                 gesture.require(toFail: pan)
             }
         }
@@ -163,6 +183,15 @@ struct RoomModelView: UIViewRepresentable {
                     mesh: exteriorMesh,
                     store: coordinatorStoreFallback(home),
                     visible: showExterior
+                )
+                YardScene.apply(
+                    to: model,
+                    cameras: yardCameras,
+                    markers: yardMarkers,
+                    selectedCameraID: selectedYardCameraID,
+                    editing: editingYardCamera,
+                    look: seasonLook,
+                    paused: seasonLook.paused
                 )
             }
         }
@@ -914,7 +943,9 @@ struct RoomModelView: UIViewRepresentable {
         var cloudSignature: Int?
         var driftSignature: String?
         var furniturePan: UIPanGestureRecognizer?
+        var yardPan: UIPanGestureRecognizer?
         private var draggingFurniture: UUID?
+        private var draggingYard: (UUID, String)?
 
         init(parent: RoomModelView) {
             self.parent = parent
@@ -923,6 +954,9 @@ struct RoomModelView: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view as? SCNView else {
                 return true
+            }
+            if pan === yardPan {
+                return yardDragTarget(at: pan.location(in: view), in: view) != nil
             }
             return furnitureID(at: pan.location(in: view), in: view) != nil
         }
@@ -984,9 +1018,25 @@ struct RoomModelView: UIViewRepresentable {
                 parent.onTogglePin(pin)
                 return
             }
+            if let markerID = hits.lazy.compactMap({ YardScene.markerID(in: $0.node) }).first,
+               let marker = parent.yardMarkers.first(where: { $0.id == markerID }) {
+                parent.onOpenYardMarker(marker)
+                return
+            }
+            if let camera = hits.lazy.compactMap({ YardScene.cameraID(in: $0.node) }).first {
+                parent.onSelectYardCamera(camera)
+                parent.onSelectPin(nil)
+                parent.onSelectFurniture(nil)
+                return
+            }
             if let furniture = hits.lazy.compactMap({ self.furnitureID(in: $0.node) }).first {
                 parent.onSelectFurniture(furniture)
                 parent.onSelectPin(nil)
+                return
+            }
+            if parent.placingYardCamera, let hit = hits.first {
+                let location = hit.worldCoordinates
+                parent.onPlaceYardCamera(Vec3(x: Double(location.x), y: Double(location.y), z: Double(location.z)))
                 return
             }
             if parent.placingFurniture, let hit = hits.first {
@@ -1043,6 +1093,58 @@ struct RoomModelView: UIViewRepresentable {
             default:
                 break
             }
+        }
+
+        @objc func draggedYard(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view as? SCNView else { return }
+            let point = gesture.location(in: view)
+            switch gesture.state {
+            case .began:
+                guard let target = yardDragTarget(at: point, in: view) else { return }
+                draggingYard = target
+                parent.onSelectYardCamera(target.0)
+                view.allowsCameraControl = false
+            case .changed, .ended:
+                guard let target = draggingYard,
+                      var camera = parent.yardCameras.first(where: { $0.id == target.0 }),
+                      let world = floorPoint(in: view, screen: point, y: 0.08) else { return }
+                let hit = Vec3(x: Double(world.x), y: 0, z: Double(world.z))
+                switch target.1 {
+                case "body":
+                    camera.position.x = hit.x
+                    camera.position.z = hit.z
+                case "heading":
+                    camera.heading = YardCameraCone.heading(from: camera, toward: hit)
+                case "range":
+                    camera.range = YardCameraCone.range(from: camera, to: hit)
+                default:
+                    camera.fieldOfView = YardCameraCone.fieldOfView(from: camera, to: hit)
+                }
+                if gesture.state == .ended {
+                    parent.onAdjustYardCamera(camera.clamped())
+                    draggingYard = nil
+                    view.allowsCameraControl = true
+                }
+            case .cancelled, .failed:
+                draggingYard = nil
+                view.allowsCameraControl = true
+            default:
+                break
+            }
+        }
+
+        private func yardDragTarget(at point: CGPoint, in view: SCNView) -> (UUID, String)? {
+            let hits = view.hitTest(point, options: [
+                SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue
+            ])
+            if let handle = hits.lazy.compactMap({ YardScene.handleKind(in: $0.node) }).first {
+                return handle
+            }
+            if parent.selectedYardCameraID != nil,
+               let camera = hits.lazy.compactMap({ YardScene.cameraID(in: $0.node) }).first {
+                return (camera, "body")
+            }
+            return nil
         }
 
         private func floorPoint(in view: SCNView, screen: CGPoint, y: Float) -> SCNVector3? {

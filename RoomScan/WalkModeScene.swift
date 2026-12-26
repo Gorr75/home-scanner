@@ -35,6 +35,10 @@ struct WalkModeSceneView: UIViewRepresentable {
     var onPose: (WalkPose) -> Void
     var exteriorHome: Home? = nil
     var exteriorMesh: SiteMesh? = nil
+    var yardCameras: [YardCameraPin] = []
+    var yardMarkers: [YardDetectionMarker] = []
+    var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
+    var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
 
     @Environment(HomeStore.self) private var walkStore
 
@@ -78,6 +82,15 @@ struct WalkModeSceneView: UIViewRepresentable {
             if let home = exteriorHome {
                 ExteriorScene.add(to: model, home: home, mesh: exteriorMesh, store: walkStore, visible: true)
             }
+            YardScene.apply(
+                to: model,
+                cameras: yardCameras,
+                markers: yardMarkers,
+                selectedCameraID: nil,
+                editing: false,
+                look: seasonLook,
+                paused: false
+            )
             scene.rootNode.addChildNode(model)
             view.scene = scene
             context.coordinator.signature = signature
@@ -88,6 +101,17 @@ struct WalkModeSceneView: UIViewRepresentable {
         }
         if let scene = view.scene {
             applyLighting(to: scene, in: view)
+            if let model = scene.rootNode.childNode(withName: "walk-model", recursively: false) {
+                YardScene.apply(
+                    to: model,
+                    cameras: yardCameras,
+                    markers: yardMarkers,
+                    selectedCameraID: nil,
+                    editing: false,
+                    look: seasonLook,
+                    paused: false
+                )
+            }
             let pinSignature = Self.pinSignature(pins: pins, looks: looksByEntity)
             if context.coordinator.pinSignature != pinSignature {
                 replacePins(in: scene)
@@ -456,6 +480,11 @@ struct WalkModeSceneView: UIViewRepresentable {
             let hits = view.hitTest(tap, options: [
                 SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue
             ])
+            if let markerID = hits.lazy.compactMap({ YardScene.markerID(in: $0.node) }).first,
+               let marker = parent.yardMarkers.first(where: { $0.id == markerID }) {
+                parent.onOpenYardMarker(marker)
+                return
+            }
             if let pin = hits.lazy.compactMap({ self.pinID(in: $0.node) }).first {
                 parent.onTogglePin(pin)
                 return

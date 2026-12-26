@@ -24,6 +24,10 @@ struct WallTabletSceneView: UIViewRepresentable {
     var highlightedRoomIDs: Set<UUID> = []
     var exteriorHome: Home? = nil
     var exteriorMesh: SiteMesh? = nil
+    var yardCameras: [YardCameraPin] = []
+    var yardMarkers: [YardDetectionMarker] = []
+    var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
+    var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
 
     @Environment(HomeStore.self) private var tabletStore
 
@@ -62,6 +66,15 @@ struct WallTabletSceneView: UIViewRepresentable {
             if let home = exteriorHome {
                 ExteriorScene.add(to: model, home: home, mesh: exteriorMesh, store: tabletStore, visible: true)
             }
+            YardScene.apply(
+                to: model,
+                cameras: yardCameras,
+                markers: yardMarkers,
+                selectedCameraID: nil,
+                editing: false,
+                look: seasonLook,
+                paused: renderingPaused
+            )
             scene.rootNode.addChildNode(model)
             view.scene = scene
             context.coordinator.signature = signature
@@ -73,6 +86,17 @@ struct WallTabletSceneView: UIViewRepresentable {
             replacePins(in: scene)
             applyFocus(in: scene)
             replaceAssistHighlights(in: scene)
+            if let model = scene.rootNode.childNode(withName: "kiosk-model", recursively: false) {
+                YardScene.apply(
+                    to: model,
+                    cameras: yardCameras,
+                    markers: yardMarkers,
+                    selectedCameraID: nil,
+                    editing: false,
+                    look: seasonLook,
+                    paused: renderingPaused
+                )
+            }
             if context.coordinator.cameraToken != cameraToken {
                 animateCamera(camera, in: view, scene: scene, animated: context.coordinator.cameraToken >= 0)
                 context.coordinator.cameraToken = cameraToken
@@ -591,6 +615,11 @@ struct WallTabletSceneView: UIViewRepresentable {
             let hits = view.hitTest(point, options: [
                 SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue
             ])
+            if let markerID = hits.lazy.compactMap({ YardScene.markerID(in: $0.node) }).first,
+               let marker = parent.yardMarkers.first(where: { $0.id == markerID }) {
+                parent.onOpenYardMarker(marker)
+                return
+            }
             if parent.focusedRoomID != nil,
                let pin = hits.lazy.compactMap({ self.pinID(in: $0.node) }).first {
                 parent.onTogglePin(pin)
