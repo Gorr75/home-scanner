@@ -108,7 +108,22 @@ Each LiDAR scan starts at its own origin. Pins are stored in that room's coordin
 | `position` | Optional point in the room's scan space. |
 | `furniture_id` | Optional catalog placement this item is linked to. |
 | `object_id` | Optional RoomPlan object this item is linked to. |
-| `source` | `detected`, `catalog`, or `manual`. Missing means `manual`. |
+| `source` | `detected`, `catalog`, `manual`, or `shelf`. Missing means `manual`. `shelf` is an item recognised during a find-anything scan. |
+| `shelf_level` | Optional shelf index from that scan. `0` is the lowest clustered level. Omitted when unknown. |
+
+### `item_index`
+
+Optional. Written when at least one inventory item has a position. Readers that ignore unknown keys can skip it. The app rebuilds it from inventory on every export.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | `1`. |
+| `items[]` | One entry per positioned inventory item. |
+| `items[].id` | The inventory item id. |
+| `items[].room_id` | Room that holds the item. |
+| `items[].shelf_level` | Optional shelf index. `0` is the lowest level. |
+| `items[].position` | Point in that room's scan space. |
+| `items[].label` | The inventory name. |
 
 `assets` is `{}` when the room has no sidecar files. Paths inside it, and photo or audio paths on notes and inventory, are for this phone and for the upload folder. An integration that only draws the plan and the pins can ignore them. Reject any path that is absolute or contains `..`.
 

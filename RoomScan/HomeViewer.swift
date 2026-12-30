@@ -6,6 +6,7 @@ struct HomeViewer: View {
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(UndoCenter.self) private var undo
+    @Environment(ItemFocusBoard.self) private var itemFocus
     let homeID: UUID
     var showsPlan: Bool
     @StateObject private var assist = AssistSession()
@@ -49,6 +50,10 @@ struct HomeViewer: View {
     @State private var weather: WeatherSample?
     @State private var enlargedYardCamera: YardCameraPin?
     @State private var yardCameraFeed = WallTabletCameraFeed()
+    @State private var focusViewpoint: CameraViewpoint?
+    @State private var focusToken = 0
+    @State private var pulsePosition: Vec3?
+    @State private var pulseToken = 0
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -68,6 +73,11 @@ struct HomeViewer: View {
         CharcoalScreen {
             if let home {
                 VStack(spacing: 0) {
+                    ItemSearchBar(home: home, onCharcoal: true) { hit in
+                        applyItemFocus(hit, in: home)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     if FloorGrouping.groups(in: home.rooms).count > 1 {
                         FloorTabBar(
                             groups: FloorGrouping.groups(in: home.rooms),
@@ -219,6 +229,10 @@ struct HomeViewer: View {
             await pinBoard.refresh(pins: home?.pins ?? [])
             await refreshYardWeather()
         }
+        .onAppear { consumePendingFocus() }
+        .onChange(of: itemFocus.pulseToken) { _, _ in
+            consumePendingFocus()
+        }
         .task(id: yardTick) {
             while !Task.isCancelled {
                 tickYard(now: Date())
@@ -285,12 +299,21 @@ struct HomeViewer: View {
                 roomID: route.roomID,
                 item: route.item,
                 onSave: { item in
-                    mutate { $0.upsertInventory(item, in: route.roomID) }
+                    mutate {
+                        $0.upsertInventory(item, in: route.roomID)
+                        $0.upsertItemPin(for: item, in: route.roomID)
+                    }
                 },
                 onDelete: { item in
-                    mutate { $0.deleteInventory(id: item.id, in: route.roomID) }
+                    mutate {
+                        $0.deleteInventory(id: item.id, in: route.roomID)
+                        $0.deleteItemPin(id: item.id)
+                    }
                     undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
-                        mutate { $0.upsertInventory(item, in: route.roomID) }
+                        mutate {
+                            $0.upsertInventory(item, in: route.roomID)
+                            $0.upsertItemPin(for: item, in: route.roomID)
+                        }
                     } commit: {
                         for relative in item.photos + [item.receipt].compactMap({ $0 }) {
                             store.removeMedia(homeId: homeID, relative: relative)
@@ -469,7 +492,11 @@ struct HomeViewer: View {
                     onAdjustYardCamera: { saveYardCamera($0) },
                     onOpenYardMarker: { marker in
                         openYardMarker(marker, in: home)
-                    }
+                    },
+                    focusViewpoint: focusViewpoint,
+                    focusToken: focusToken,
+                    pulsePosition: pulsePosition,
+                    pulseToken: pulseToken
                 )
                 .overlay(alignment: .bottomTrailing) {
                     if store.photogrammetrySite(in: home) != nil, showPhotogrammetry {
@@ -488,6 +515,8 @@ struct HomeViewer: View {
                     AssistControl(
                         session: assist,
                         pins: home.pins,
+                        home: home,
+                        onLocate: { hit in applyItemFocus(hit, in: home) },
                         refresh: { await pinBoard.refresh(pins: home.pins) }
                     )
                     .padding(16)
@@ -980,6 +1009,35 @@ struct HomeViewer: View {
     private func deleteYardCamera(_ id: UUID) {
         mutate { $0.deleteYardCamera(id: id) }
         if selectedYardCameraID == id { selectedYardCameraID = nil }
+    }
+
+    private func consumePendingFocus() {
+        guard let home, let hit = itemFocus.consume() else { return }
+        applyItemFocus(hit, in: home)
+    }
+
+    private func applyItemFocus(_ hit: ItemSearchHit, in home: Home) {
+        if hit.kind == .pin {
+            selectedPinID = hit.id
+        }
+        if hit.kind == .inventory {
+            showInventoryMarkers = true
+            markup.selectedID = hit.id
+        }
+        if hit.kind == .note {
+            markup.selectedID = hit.id
+        }
+        guard !showsPlan, let point = ItemFocusMath.displayPosition(of: hit, layers: layers(home)) else { return }
+        focusViewpoint = CameraViewpoint.framed(on: point)
+        focusToken += 1
+        pulsePosition = point
+        pulseToken += 1
+        if let roomID = hit.roomID {
+            assist.highlight.roomIDs.insert(roomID)
+        }
+        if home.pins.contains(where: { $0.id == hit.id }) {
+            assist.highlight.pinIDs.insert(hit.id)
+        }
     }
 
     private func openYardMarker(_ marker: YardDetectionMarker, in home: Home) {

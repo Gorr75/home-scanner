@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import RoomScanCore
 
@@ -10,7 +11,8 @@ enum AssistPhase: Equatable {
     case failed
 }
 
-/// Push-to-talk and wall-tablet wake word. Standalone launches never record or send.
+/// Push-to-talk and wall-tablet wake word. Locate questions are answered on the device.
+/// Other Assist questions still need Home Assistant, and a standalone launch sends nothing for those.
 @MainActor
 final class AssistSession: ObservableObject {
     @Published var phase: AssistPhase = .idle
@@ -20,14 +22,18 @@ final class AssistSession: ObservableObject {
     @Published var holding = false
 
     let speech = AssistSpeech()
+    /// Current home, used for local "where is" answers. Set by the view that owns the control.
+    var home: Home?
+    var onLocate: ((ItemSearchHit) -> Void)?
     private var conversationId: String?
     private var wakeArmed = false
     private var commandFromWake = false
+    private let speaker = AVSpeechSynthesizer()
 
     var statusLine: String {
         switch phase {
         case .idle:
-            return "Hold to talk to Assist"
+            return "Hold to talk to Assist, or ask where something is"
         case .needsConnection:
             return "Assist needs a Home Assistant connection."
         case .listening:
@@ -42,14 +48,8 @@ final class AssistSession: ObservableObject {
     func beginPushToTalk(configured: Bool, speechPath: AssistSpeechPath) async {
         holding = true
         stopWakeWord()
-        guard configured else {
-            phase = .needsConnection
-            reply = "Assist needs a Home Assistant connection."
-            transcript = ""
-            highlight = AssistHighlight()
-            return
-        }
-        let onDevice = speechPath == .onDevice
+        // Locate questions stay on the device, so listening does not require Home Assistant.
+        let onDevice = speechPath == .onDevice || !configured
         let allowed = await speech.requestPermissions(needsSpeech: onDevice || AssistPreference.wakeWordEnabled)
         guard holding else { return }
         guard allowed else {
@@ -82,13 +82,6 @@ final class AssistSession: ObservableObject {
         refresh: @escaping () async -> Void
     ) async {
         holding = false
-        guard configured else {
-            speech.stopWakeWord()
-            _ = speech.stopListening()
-            phase = .needsConnection
-            reply = "Assist needs a Home Assistant connection."
-            return
-        }
         guard phase == .listening else {
             _ = speech.stopListening()
             return
@@ -100,9 +93,9 @@ final class AssistSession: ObservableObject {
         await finishUtterance(
             text: captured.text,
             pcm: captured.pcm,
-            speechPath: speechPath,
-            client: client,
-            endpoint: endpoint,
+            speechPath: configured ? speechPath : .onDevice,
+            client: configured ? client : nil,
+            endpoint: configured ? endpoint : nil,
             pins: pins,
             refresh: refresh
         )
@@ -122,7 +115,6 @@ final class AssistSession: ObservableObject {
             stopWakeWord()
             return
         }
-        guard configured else { return }
         guard !holding, phase != .listening, phase != .processing else { return }
         let allowed = await speech.requestPermissions(needsSpeech: true)
         guard allowed else { return }
@@ -225,6 +217,17 @@ final class AssistSession: ObservableObject {
         pins: [DevicePin],
         refresh: @escaping () async -> Void
     ) async {
+        let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if speechPath == .onDevice, spoken.isEmpty {
+            phase = .failed
+            reply = "I did not catch that."
+            highlight = AssistHighlight()
+            return
+        }
+        if speechPath == .onDevice {
+            transcript = spoken
+            if answerLocally(spoken) { return }
+        }
         guard let client, let endpoint else {
             phase = .needsConnection
             reply = "Assist needs a Home Assistant connection."
@@ -235,14 +238,6 @@ final class AssistSession: ObservableObject {
             let result: AssistConversationResult
             switch speechPath {
             case .onDevice:
-                let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !spoken.isEmpty else {
-                    phase = .failed
-                    reply = "I did not catch that."
-                    highlight = AssistHighlight()
-                    return
-                }
-                transcript = spoken
                 result = try await client.processConversation(
                     text: spoken,
                     language: AssistConversation.languageCode(localeIdentifier: Locale.current.identifier),
@@ -271,5 +266,39 @@ final class AssistSession: ObservableObject {
             reply = error.localizedDescription
             highlight = AssistHighlight()
         }
+    }
+
+    /// Answers "where is X" / "var är X" from the on-device index. Returns true when it handled the utterance.
+    @discardableResult
+    private func answerLocally(_ spoken: String) -> Bool {
+        guard let home else { return false }
+        guard let query = WhereIsParser.parse(spoken, localeIdentifier: Locale.current.identifier) else {
+            return false
+        }
+        let result = ItemLocator.answer(query, in: home)
+        reply = result.speech
+        if let hit = result.hit {
+            var pins: Set<UUID> = []
+            var rooms: Set<UUID> = []
+            if home.pins.contains(where: { $0.id == hit.id }) {
+                pins.insert(hit.id)
+            }
+            if let roomID = hit.roomID {
+                rooms.insert(roomID)
+            }
+            highlight = AssistHighlight(pinIDs: pins, roomIDs: rooms)
+            onLocate?(hit)
+        } else {
+            highlight = AssistHighlight()
+        }
+        phase = .reply
+        speak(result.speech, language: query.language)
+        return true
+    }
+
+    private func speak(_ text: String, language: String) {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: language == "sv" ? "sv-SE" : "en-US")
+        speaker.speak(utterance)
     }
 }

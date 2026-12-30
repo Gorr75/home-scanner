@@ -6,6 +6,7 @@ import RoomScanCore
 struct InventoryListView: View {
     @Environment(HomeStore.self) private var store
     @Environment(UndoCenter.self) private var undo
+    @Environment(ItemFocusBoard.self) private var itemFocus
 
     let homeID: UUID
     var roomID: UUID?
@@ -13,6 +14,7 @@ struct InventoryListView: View {
     @State private var query = ""
     @State private var editor: InventoryRoute?
     @State private var errorMessage: String?
+    @State private var openModelForFocus = false
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -34,6 +36,10 @@ struct InventoryListView: View {
                     Section {
                         TextField("Search name, brand, serial", text: $query)
                             .textInputAutocapitalization(.never)
+                        ItemSearchBar(home: home) { hit in
+                            itemFocus.focus(hit)
+                            openModelForFocus = true
+                        }
                     }
                     if rows.isEmpty {
                         ContentUnavailableView(
@@ -101,6 +107,9 @@ struct InventoryListView: View {
                 }
             )
         }
+        .navigationDestination(isPresented: $openModelForFocus) {
+            HomeViewer(homeID: homeID, showsPlan: false)
+        }
         .alert("Couldn't update the inventory", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
@@ -126,6 +135,7 @@ struct InventoryListView: View {
 
     private func caption(_ item: InventoryItem, room: Room) -> String {
         var parts = [room.name, item.category]
+        if let shelf = item.shelfLevel { parts.append("Shelf \(shelf + 1)") }
         if let brand = item.brand, !brand.isEmpty { parts.append(brand) }
         if let model = item.model, !model.isEmpty { parts.append(model) }
         if let price = item.price { parts.append(InventoryPDF.amount(price)) }
@@ -190,7 +200,10 @@ struct InventoryListView: View {
 
     private func save(_ item: InventoryItem, roomID: UUID) {
         do {
-            try store.updateOptimistically(homeId: homeID) { $0.upsertInventory(item, in: roomID) }
+            try store.updateOptimistically(homeId: homeID) {
+                $0.upsertInventory(item, in: roomID)
+                $0.upsertItemPin(for: item, in: roomID)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -198,9 +211,15 @@ struct InventoryListView: View {
 
     private func remove(_ item: InventoryItem, roomID: UUID) {
         do {
-            try store.updateOptimistically(homeId: homeID) { $0.deleteInventory(id: item.id, in: roomID) }
+            try store.updateOptimistically(homeId: homeID) {
+                $0.deleteInventory(id: item.id, in: roomID)
+                $0.deleteItemPin(id: item.id)
+            }
             undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
-                try? store.updateOptimistically(homeId: homeID) { $0.upsertInventory(item, in: roomID) }
+                try? store.updateOptimistically(homeId: homeID) {
+                    $0.upsertInventory(item, in: roomID)
+                    $0.upsertItemPin(for: item, in: roomID)
+                }
             } commit: {
                 for relative in item.photos + [item.receipt].compactMap({ $0 }) {
                     store.removeMedia(homeId: homeID, relative: relative)

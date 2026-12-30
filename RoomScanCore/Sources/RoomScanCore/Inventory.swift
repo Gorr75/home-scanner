@@ -7,6 +7,8 @@ public enum InventorySource: String, Codable, Sendable {
     case catalog
     /// Typed in by hand.
     case manual
+    /// Recognised on a shelf, cupboard, or rack during a find-anything scan.
+    case shelf
 }
 
 /// One insured or tracked thing in a room. Photos and the receipt are relative file paths.
@@ -28,6 +30,8 @@ public struct InventoryItem: Equatable, Identifiable, Sendable {
     public var furnitureId: UUID?
     public var objectId: UUID?
     public var source: InventorySource
+    /// Shelf index from a shelf scan. `0` is the lowest clustered level. Omitted when unknown.
+    public var shelfLevel: Int?
 
     public init(
         id: UUID,
@@ -44,7 +48,8 @@ public struct InventoryItem: Equatable, Identifiable, Sendable {
         position: Vec3? = nil,
         furnitureId: UUID? = nil,
         objectId: UUID? = nil,
-        source: InventorySource = .manual
+        source: InventorySource = .manual,
+        shelfLevel: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -61,6 +66,7 @@ public struct InventoryItem: Equatable, Identifiable, Sendable {
         self.furnitureId = furnitureId
         self.objectId = objectId
         self.source = source
+        self.shelfLevel = shelfLevel
     }
 
     public func transformed(by rigid: RigidYaw) -> InventoryItem {
@@ -73,7 +79,7 @@ public struct InventoryItem: Equatable, Identifiable, Sendable {
 extension InventoryItem: Codable {
     enum CodingKeys: String, CodingKey {
         case id, name, category, brand, model, purchaseDate, price, serial
-        case photos, receipt, notes, position, furnitureId, objectId, source
+        case photos, receipt, notes, position, furnitureId, objectId, source, shelfLevel
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,6 +103,7 @@ extension InventoryItem: Codable {
         } else {
             source = .manual
         }
+        shelfLevel = try container.decodeIfPresent(Int.self, forKey: .shelfLevel)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -120,6 +127,7 @@ extension InventoryItem: Codable {
         try container.encodeIfPresent(furnitureId, forKey: .furnitureId)
         try container.encodeIfPresent(objectId, forKey: .objectId)
         try container.encode(source, forKey: .source)
+        try container.encodeIfPresent(shelfLevel, forKey: .shelfLevel)
     }
 }
 
@@ -174,7 +182,7 @@ public enum InventoryMath {
 
     /// One row per item. Fields that contain a comma or a quote are quoted.
     public static func csv(for home: Home) -> String {
-        var lines = ["room,name,category,brand,model,purchase_date,price,serial,notes,source,position_x,position_y,position_z,furniture_id,object_id,photos,receipt"]
+        var lines = ["room,name,category,brand,model,purchase_date,price,serial,notes,source,position_x,position_y,position_z,furniture_id,object_id,photos,receipt,shelf_level"]
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime]
         for room in home.rooms {
@@ -218,6 +226,7 @@ public enum InventoryMath {
         fields.append(item.objectId?.uuidString ?? "")
         fields.append(item.photos.joined(separator: " "))
         fields.append(item.receipt ?? "")
+        fields.append(item.shelfLevel.map(String.init) ?? "")
         return fields.map(csvField).joined(separator: ",")
     }
 

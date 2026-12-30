@@ -30,6 +30,8 @@ struct WallTabletSceneView: UIViewRepresentable {
     var yardMarkers: [YardDetectionMarker] = []
     var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
     var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
+    var pulsePosition: Vec3? = nil
+    var pulseToken: Int = 0
 
     @Environment(HomeStore.self) private var tabletStore
 
@@ -95,6 +97,10 @@ struct WallTabletSceneView: UIViewRepresentable {
             replacePins(in: scene)
             applyFocus(in: scene)
             replaceAssistHighlights(in: scene)
+            if pulseToken != context.coordinator.pulseToken {
+                context.coordinator.pulseToken = pulseToken
+                ItemPulse.replace(in: scene, at: pulsePosition, token: pulseToken)
+            }
             if let model = scene.rootNode.childNode(withName: "kiosk-model", recursively: false) {
                 YardScene.apply(
                     to: model,
@@ -553,6 +559,7 @@ struct WallTabletSceneView: UIViewRepresentable {
         var parent: WallTabletSceneView
         var signature = ""
         var cameraToken = -1
+        var pulseToken = 0
         var lastPillPoints: [UUID: CGPoint] = [:]
 
         init(parent: WallTabletSceneView) {
