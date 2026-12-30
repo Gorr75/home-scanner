@@ -281,6 +281,28 @@ public actor HomeAssistantClient: HomeStateProvider {
         return try await snapshot(for: id)
     }
 
+    public func callService(
+        domain: String,
+        service: String,
+        entityIds: [String],
+        data: [String: String]
+    ) async throws {
+        let ids = try entityIds.map(requireID)
+        var payload: [String: Any] = data
+        if ids.count == 1 {
+            payload["entity_id"] = ids[0]
+        } else if !ids.isEmpty {
+            payload["entity_id"] = ids
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await send(
+            path: HomeAssistantAPI.service(domain: domain, action: service),
+            method: "POST",
+            body: body,
+            contentType: "application/json"
+        )
+    }
+
     @discardableResult
     func send(
         path: String,

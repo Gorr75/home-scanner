@@ -18,6 +18,16 @@ public struct EntitySnapshot: Equatable, Sendable, Codable {
     public var nextRising: Date?
     /// `sun.sun` `next_setting`. Nil for every other entity.
     public var nextSetting: Date?
+    /// Colour temperature in kelvin, from `color_temp_kelvin` or mireds.
+    public var colorTempKelvin: Double?
+    /// Cover `current_position`, 0 closed ... 100 open.
+    public var coverPosition: Double?
+    /// Home Assistant `device_class`, such as `door`, `window`, or `motion`.
+    public var deviceClass: String?
+    /// When this state last changed. Used by the suggestion rules.
+    public var lastChanged: Date?
+    /// Climate `hvac_action`, such as `heating`.
+    public var hvacAction: String?
 
     public init(
         entityId: String,
@@ -31,7 +41,12 @@ public struct EntitySnapshot: Equatable, Sendable, Codable {
         blue: Double? = nil,
         elevation: Double? = nil,
         nextRising: Date? = nil,
-        nextSetting: Date? = nil
+        nextSetting: Date? = nil,
+        colorTempKelvin: Double? = nil,
+        coverPosition: Double? = nil,
+        deviceClass: String? = nil,
+        lastChanged: Date? = nil,
+        hvacAction: String? = nil
     ) {
         self.entityId = entityId
         self.state = state
@@ -45,6 +60,11 @@ public struct EntitySnapshot: Equatable, Sendable, Codable {
         self.elevation = elevation
         self.nextRising = nextRising
         self.nextSetting = nextSetting
+        self.colorTempKelvin = colorTempKelvin
+        self.coverPosition = coverPosition
+        self.deviceClass = deviceClass
+        self.lastChanged = lastChanged
+        self.hvacAction = hvacAction
     }
 
     public static let toggleableDomains: Set<String> = ["light", "switch", "fan"]
@@ -64,6 +84,10 @@ public struct EntitySnapshot: Equatable, Sendable, Codable {
                 return "on \(percent)%"
             }
             return state
+        }
+        if domain == "cover", let coverPosition {
+            let percent = Int(min(100, max(0, coverPosition)).rounded())
+            return "\(percent)%"
         }
         if let unit, !unit.isEmpty {
             return "\(state) \(unit)"
@@ -105,6 +129,24 @@ public protocol HomeStateProvider: Sendable {
     func perform(_ action: EntityAction, entityId: String) async throws -> EntitySnapshot
     /// Sets a light's brightness (0...1). `0` turns the light off. Other domains throw.
     func setBrightness(_ level: Double, entityId: String) async throws -> EntitySnapshot
+    /// Calls a Home Assistant service. Mock data applies the matching local change.
+    func callService(
+        domain: String,
+        service: String,
+        entityIds: [String],
+        data: [String: String]
+    ) async throws
+}
+
+extension HomeStateProvider {
+    public func callService(
+        domain: String,
+        service: String,
+        entityIds: [String],
+        data: [String: String] = [:]
+    ) async throws {
+        throw HomeStateError.notConfigured
+    }
 }
 
 extension HomeStateProvider {
@@ -139,6 +181,47 @@ public actor MockHomeStateProvider: HomeStateProvider {
             domain: "sensor",
             unit: "°C",
             friendlyName: "Living room temperature"
+        ),
+        EntitySnapshot(
+            entityId: "cover.kitchen_window",
+            state: "open",
+            domain: "cover",
+            friendlyName: "Kitchen window",
+            coverPosition: 62,
+            deviceClass: "window",
+            lastChanged: Date().addingTimeInterval(-120)
+        ),
+        EntitySnapshot(
+            entityId: "climate.living_room",
+            state: "heat",
+            domain: "climate",
+            friendlyName: "Living room heat",
+            hvacAction: "heating"
+        ),
+        EntitySnapshot(
+            entityId: "binary_sensor.living_room_motion",
+            state: "off",
+            domain: "binary_sensor",
+            friendlyName: "Living room motion",
+            deviceClass: "motion",
+            lastChanged: Date().addingTimeInterval(-20 * 60)
+        ),
+        EntitySnapshot(
+            entityId: "binary_sensor.kitchen_motion",
+            state: "off",
+            domain: "binary_sensor",
+            friendlyName: "Kitchen motion",
+            deviceClass: "motion",
+            lastChanged: Date().addingTimeInterval(-20 * 60)
+        ),
+        EntitySnapshot(
+            entityId: "cover.driveway_gate",
+            state: "open",
+            domain: "cover",
+            friendlyName: "Driveway gate",
+            coverPosition: 100,
+            deviceClass: "gate",
+            lastChanged: Date().addingTimeInterval(-15 * 60)
         )
     ]
 
@@ -191,6 +274,47 @@ public actor MockHomeStateProvider: HomeStateProvider {
         return current
     }
 
+    public func callService(
+        domain: String,
+        service: String,
+        entityIds: [String],
+        data: [String: String]
+    ) async throws {
+        for raw in entityIds {
+            var current = try await snapshot(for: raw)
+            switch (domain, service) {
+            case ("light", "turn_off"), ("switch", "turn_off"), ("fan", "turn_off"):
+                current.state = "off"
+            case ("light", "turn_on"), ("switch", "turn_on"), ("fan", "turn_on"):
+                current.state = "on"
+            case ("climate", "turn_off"):
+                current.state = "off"
+                current.hvacAction = "off"
+            case ("cover", "close_cover"):
+                current.state = "closed"
+                current.coverPosition = 0
+            case ("cover", "open_cover"):
+                current.state = "open"
+                current.coverPosition = 100
+            case ("cover", "set_cover_position"):
+                if let text = data["position"], let value = Double(text) {
+                    current.coverPosition = min(100, max(0, value))
+                    current.state = value <= 0 ? "closed" : "open"
+                }
+            case ("lock", "lock"):
+                current.state = "locked"
+            case ("lock", "unlock"):
+                current.state = "unlocked"
+            case ("scene", "turn_on"), ("script", "turn_on"):
+                current.state = "scening"
+            default:
+                break
+            }
+            current.lastChanged = Date()
+            states[current.entityId] = current
+        }
+    }
+
     private static func requireID(_ raw: String) throws -> String {
         switch EntityIDRules.check(raw) {
         case .valid(let id):
@@ -232,6 +356,15 @@ public struct UnconfiguredHomeAssistantClient: HomeStateProvider, Sendable {
     }
 
     public func setBrightness(_ level: Double, entityId: String) async throws -> EntitySnapshot {
+        throw HomeStateError.notConfigured
+    }
+
+    public func callService(
+        domain: String,
+        service: String,
+        entityIds: [String],
+        data: [String: String]
+    ) async throws {
         throw HomeStateError.notConfigured
     }
 }

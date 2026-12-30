@@ -9,7 +9,12 @@ final class DocumentTests: XCTestCase {
             "light.kitchen",
             "light.living_room",
             "switch.living_room",
-            "sensor.living_room_temperature"
+            "sensor.living_room_temperature",
+            "cover.kitchen_window",
+            "climate.living_room",
+            "binary_sensor.living_room_motion",
+            "binary_sensor.kitchen_motion",
+            "cover.driveway_gate"
         ])
         XCTAssertTrue(home.coordinatesAreUnified)
         XCTAssertEqual(home.structure?.usdz, "structure.usdz")
@@ -34,7 +39,7 @@ final class DocumentTests: XCTestCase {
         XCTAssertTrue(text.contains("light.kitchen"))
         XCTAssertFalse(text.contains("entityId"))
         XCTAssertFalse(text.contains("floorPlan"))
-        XCTAssertEqual(decoded.home.pins.count, 4)
+        XCTAssertEqual(decoded.home.pins.count, 9)
         XCTAssertEqual(decoded.home.rooms[0].floorPlan.walls[0].height, 2.4, accuracy: 0.0001)
     }
 
@@ -91,14 +96,14 @@ final class DocumentTests: XCTestCase {
         var moved = created.moved(x: 2, z: 2.5)
         moved.entityId = "light.pendant"
         home.upsertPin(moved)
-        XCTAssertEqual(home.pins(in: SampleApartment.kitchenID).count, 2)
+        XCTAssertEqual(home.pins(in: SampleApartment.kitchenID).count, 4)
         home.deleteRoom(id: SampleApartment.kitchenID)
         XCTAssertNil(home.room(id: SampleApartment.kitchenID))
         XCTAssertTrue(home.pins.allSatisfy { $0.roomId != SampleApartment.kitchenID })
 
         let decoded = try HomeLayoutDocument.decode(try HomeLayoutDocument(home: home).encode())
         XCTAssertEqual(decoded.home.rooms.map(\.name), ["Living room"])
-        XCTAssertEqual(decoded.home.pins.count, 3)
+        XCTAssertEqual(decoded.home.pins.count, 6)
     }
 
     func testEntityIDs() {

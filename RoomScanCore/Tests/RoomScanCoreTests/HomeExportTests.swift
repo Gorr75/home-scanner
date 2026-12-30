@@ -27,7 +27,7 @@ final class HomeExportTests: XCTestCase {
         XCTAssertNil(kitchen.modelUSDZ)
         let document = try HomeLayoutDocument.decode(kitchen.layoutJSON)
         XCTAssertEqual(document.home.rooms.map(\.name), ["Kitchen"])
-        XCTAssertEqual(document.home.pins.map(\.entityId), ["light.kitchen"])
+        XCTAssertEqual(document.home.pins.map(\.entityId), ["light.kitchen", "cover.kitchen_window", "binary_sensor.kitchen_motion"])
         XCTAssertNil(document.home.structure)
 
         let zip = try HomeExport.zip(for: home, usdzFiles: ["structure.usdz": usdz])

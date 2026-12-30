@@ -60,6 +60,13 @@ public struct DevicePin: Codable, Equatable, Identifiable, Sendable {
     public var kind: DeviceKind
     public var entityId: String?
     public var position: Vec3
+    /// Opening stand-in drawn at this pin. Nil infers from the name and entity.
+    public var proxyKind: OpeningProxyKind?
+    public var proxyWidth: Double?
+    public var proxyHeight: Double?
+    public var proxyDepth: Double?
+    /// Point or spot for a light pin. Nil infers from mounting height.
+    public var lightShape: SceneLightShape?
 
     public init(
         id: UUID,
@@ -67,7 +74,12 @@ public struct DevicePin: Codable, Equatable, Identifiable, Sendable {
         name: String,
         kind: DeviceKind,
         entityId: String?,
-        position: Vec3
+        position: Vec3,
+        proxyKind: OpeningProxyKind? = nil,
+        proxyWidth: Double? = nil,
+        proxyHeight: Double? = nil,
+        proxyDepth: Double? = nil,
+        lightShape: SceneLightShape? = nil
     ) {
         self.id = id
         self.roomId = roomId
@@ -75,6 +87,19 @@ public struct DevicePin: Codable, Equatable, Identifiable, Sendable {
         self.kind = kind
         self.entityId = entityId
         self.position = position
+        self.proxyKind = proxyKind
+        self.proxyWidth = proxyWidth
+        self.proxyHeight = proxyHeight
+        self.proxyDepth = proxyDepth
+        self.lightShape = lightShape
+    }
+
+    public var proxySize: OpeningProxySize {
+        OpeningProxySize(
+            width: proxyWidth ?? OpeningProxySize.default.width,
+            height: proxyHeight ?? OpeningProxySize.default.height,
+            depth: proxyDepth ?? OpeningProxySize.default.depth
+        ).clamped()
     }
 
     public static func placed(
@@ -259,6 +284,10 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
     public var exterior: ExteriorSite?
     /// Outdoor camera pins with a view cone. Nil until someone places a camera, so older files stay unchanged.
     public var yardCameras: [YardCameraPin]?
+    /// Named cameras for the living-home bottom bar. Nil until someone saves one.
+    public var cameraBookmarks: [CameraBookmark]?
+    /// Scene and script buttons on the living-home bottom bar.
+    public var sceneShortcuts: [SceneShortcut]?
 
     public init(
         id: UUID,
@@ -270,7 +299,9 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         structure: StructureLink? = nil,
         worldMap: ScanWorldMap? = nil,
         exterior: ExteriorSite? = nil,
-        yardCameras: [YardCameraPin]? = nil
+        yardCameras: [YardCameraPin]? = nil,
+        cameraBookmarks: [CameraBookmark]? = nil,
+        sceneShortcuts: [SceneShortcut]? = nil
     ) {
         self.id = id
         self.name = name
@@ -282,6 +313,46 @@ public struct Home: Codable, Equatable, Identifiable, Sendable {
         self.worldMap = worldMap
         self.exterior = exterior
         self.yardCameras = yardCameras
+        self.cameraBookmarks = cameraBookmarks
+        self.sceneShortcuts = sceneShortcuts
+    }
+
+    public var placedCameraBookmarks: [CameraBookmark] {
+        cameraBookmarks ?? []
+    }
+
+    public var placedSceneShortcuts: [SceneShortcut] {
+        sceneShortcuts ?? []
+    }
+
+    public mutating func upsertBookmark(_ bookmark: CameraBookmark) {
+        var list = cameraBookmarks ?? []
+        if let index = list.firstIndex(where: { $0.id == bookmark.id }) {
+            list[index] = bookmark
+        } else {
+            list.append(bookmark)
+        }
+        cameraBookmarks = list
+    }
+
+    public mutating func deleteBookmark(id: UUID) {
+        cameraBookmarks?.removeAll { $0.id == id }
+        if cameraBookmarks?.isEmpty == true { cameraBookmarks = nil }
+    }
+
+    public mutating func upsertShortcut(_ shortcut: SceneShortcut) {
+        var list = sceneShortcuts ?? []
+        if let index = list.firstIndex(where: { $0.id == shortcut.id }) {
+            list[index] = shortcut
+        } else {
+            list.append(shortcut)
+        }
+        sceneShortcuts = list
+    }
+
+    public mutating func deleteShortcut(id: UUID) {
+        sceneShortcuts?.removeAll { $0.id == id }
+        if sceneShortcuts?.isEmpty == true { sceneShortcuts = nil }
     }
 
     public func room(id: UUID) -> Room? {

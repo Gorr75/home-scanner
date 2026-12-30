@@ -56,7 +56,7 @@ final class RepositoryTests: XCTestCase {
         let removed = try repo.deleteRoom(homeId: installed.id, roomId: SampleApartment.kitchenID)
         XCTAssertEqual(removed.rooms.map(\.name), ["Living room"])
         XCTAssertNil(removed.structure)
-        XCTAssertTrue(removed.pins.allSatisfy { $0.roomId == SampleApartment.livingRoomID })
+        XCTAssertTrue(removed.pins.allSatisfy { $0.roomId == SampleApartment.livingRoomID || $0.roomId == nil })
         let structureURL = try repo.fileURL(homeId: installed.id, relative: "structure.usdz")
         XCTAssertFalse(FileManager.default.fileExists(atPath: structureURL.path))
     }

@@ -7,6 +7,8 @@ struct HomeViewer: View {
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(UndoCenter.self) private var undo
     @Environment(ItemFocusBoard.self) private var itemFocus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let homeID: UUID
     var showsPlan: Bool
     @StateObject private var assist = AssistSession()
@@ -53,6 +55,14 @@ struct HomeViewer: View {
     @State private var focusViewpoint: CameraViewpoint?
     @State private var focusToken = 0
     @State private var pulsePosition: Vec3?
+    @State private var livingCaptureToken = 0
+    @State private var confirmAllOff = false
+    @State private var bookmarkName = ""
+    @State private var showBookmarkNamer = false
+    @State private var pendingBookmark: CameraViewpoint?
+    @State private var shortcutName = ""
+    @State private var shortcutEntity = ""
+    @State private var showShortcutEditor = false
     @State private var pulseToken = 0
 
     private var home: Home? { store.home(id: homeID) }
@@ -256,6 +266,17 @@ struct HomeViewer: View {
                 image: camera.cameraEntityId.flatMap { yardCameraFeed.image(for: $0) },
                 onClose: { enlargedYardCamera = nil }
             )
+        }
+        .alert("Name this view", isPresented: $showBookmarkNamer) {
+            TextField("Kitchen", text: $bookmarkName)
+            Button("Save") { saveBookmark() }
+            Button("Cancel", role: .cancel) { pendingBookmark = nil }
+        }
+        .alert("Add scene or script", isPresented: $showShortcutEditor) {
+            TextField("Movie", text: $shortcutName)
+            TextField("scene.movie", text: $shortcutEntity)
+            Button("Save") { saveShortcut() }
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $editor) { pin in
             PinEditorSheet(
@@ -496,7 +517,14 @@ struct HomeViewer: View {
                     focusViewpoint: focusViewpoint,
                     focusToken: focusToken,
                     pulsePosition: pulsePosition,
-                    pulseToken: pulseToken
+                    pulseToken: pulseToken,
+                    reduceMotion: reduceMotion,
+                    livingCaptureToken: livingCaptureToken,
+                    onCaptureLivingViewpoint: { viewpoint in
+                        pendingBookmark = viewpoint
+                        bookmarkName = ""
+                        showBookmarkNamer = true
+                    }
                 )
                 .overlay(alignment: .bottomTrailing) {
                     if store.photogrammetrySite(in: home) != nil, showPhotogrammetry {
@@ -509,6 +537,46 @@ struct HomeViewer: View {
                         .padding(10)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .padding(16)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    LivingSuggestionStack(
+                        cards: livingSuggestions(home),
+                        onAction: { runSuggestion($0, in: home) },
+                        onHoldAction: { runSuggestion($0, in: home) }
+                    )
+                    .padding(16)
+                    .padding(.top, 44)
+                }
+                .overlay(alignment: .bottom) {
+                    if showsLivingBar {
+                        VStack(spacing: 8) {
+                            LivingHomeBar(
+                                bookmarks: home.placedCameraBookmarks,
+                                shortcuts: home.placedSceneShortcuts,
+                                canSaveBookmark: true,
+                                onBookmark: { fly(to: $0) },
+                                onSaveBookmark: { livingCaptureToken += 1 },
+                                onShortcut: { runShortcut($0) },
+                                onAllOff: { confirmAllOff = true }
+                            )
+                            Button("Add scene or script") { showShortcutEditor = true }
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Theme.mist)
+                        }
+                        .padding(.bottom, 72)
+                    }
+                }
+                .overlay {
+                    if confirmAllOff {
+                        Color.black.opacity(0.35).ignoresSafeArea()
+                        AllOffConfirmPanel(
+                            onCancel: { confirmAllOff = false },
+                            onConfirm: {
+                                confirmAllOff = false
+                                Task { await turnAllLightsOff(in: home) }
+                            }
+                        )
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -1062,6 +1130,63 @@ struct HomeViewer: View {
             weather = try? await client.weather(entityId: id)
         } else {
             weather = nil
+        }
+    }
+
+    private var showsLivingBar: Bool {
+        !showsPlan && sizeClass == .regular
+    }
+
+    private func livingSuggestions(_ home: Home) -> [HomeSuggestion] {
+        SuggestionEngine.suggestions(
+            pins: home.pins,
+            rooms: home.rooms,
+            snapshots: pinBoard.snapshots,
+            settings: SuggestionPreference.load()
+        )
+    }
+
+    private func fly(to bookmark: CameraBookmark) {
+        focusViewpoint = bookmark.viewpoint
+        focusToken += 1
+    }
+
+    private func saveBookmark() {
+        guard let viewpoint = pendingBookmark else { return }
+        let name = bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { $0.upsertBookmark(CameraBookmark(name: name.isEmpty ? "View" : name, viewpoint: viewpoint)) }
+        pendingBookmark = nil
+    }
+
+    private func saveShortcut() {
+        let name = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .valid(let id) = EntityIDRules.check(shortcutEntity) else { return }
+        mutate { $0.upsertShortcut(SceneShortcut(name: name.isEmpty ? id : name, entityId: id)) }
+        shortcutName = ""
+        shortcutEntity = ""
+    }
+
+    private func runShortcut(_ shortcut: SceneShortcut) {
+        Task {
+            await pinBoard.callService(domain: shortcut.domain, service: "turn_on", entityIds: [shortcut.entityId])
+        }
+    }
+
+    private func turnAllLightsOff(in home: Home) async {
+        let ids = home.pins.compactMap(\.entityId).filter { $0.hasPrefix("light.") }
+        await pinBoard.turnOffLights(entityIds: ids)
+    }
+
+    private func runSuggestion(_ card: HomeSuggestion, in home: Home) {
+        Task {
+            await pinBoard.callService(domain: card.serviceDomain, service: card.service, entityIds: [card.entityId])
+        }
+        if let pinID = card.pinID, let pin = home.pins.first(where: { $0.id == pinID }) {
+            let point = PlanLayers.displayPosition(of: pin, in: layers(home))
+            focusViewpoint = CameraViewpoint.framed(on: point)
+            focusToken += 1
+            pulsePosition = point
+            pulseToken += 1
         }
     }
 

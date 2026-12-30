@@ -111,7 +111,7 @@ final class FurnitureAndFloorTests: XCTestCase {
         XCTAssertEqual(copies[0].floorPlan.walls.count, home.room(id: SampleApartment.kitchenID)?.floorPlan.walls.count)
         let copiedIDs = Set(copies.flatMap { $0.floorPlan.walls.map(\.id) })
         XCTAssertTrue(copiedIDs.isDisjoint(with: originalWalls))
-        XCTAssertEqual(home.pins.count, 4)
+        XCTAssertEqual(home.pins.count, 9)
         let groups = FloorGrouping.groups(in: home.rooms)
         XCTAssertEqual(groups.map(\.level), [0, 1])
         XCTAssertEqual(groups.map { FloorGrouping.label(for: $0.level) }, ["Floor 0", "Floor 1"])
