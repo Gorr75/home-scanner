@@ -7,6 +7,7 @@ struct HomeDetailView: View {
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(ItemFocusBoard.self) private var itemFocus
 
     let homeID: UUID
 
@@ -30,6 +31,9 @@ struct HomeDetailView: View {
     @State private var showExteriorStudio = false
     @State private var showPhotogrammetryStudio = false
     @State private var outdoorScan: OutdoorScanLaunch?
+    @State private var shelfScan: ShelfScanLaunch?
+    @State private var pickingShelfRoom = false
+    @State private var openModelForFocus = false
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -52,6 +56,12 @@ struct HomeDetailView: View {
                         }
                     }
                     Section {
+                        ItemSearchBar(home: home) { hit in
+                            itemFocus.focus(hit)
+                            openModelForFocus = true
+                        }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
                         FloorPlanCanvas(
                             layers: previewLayers(home),
                             pins: home.pins,
@@ -98,6 +108,13 @@ struct HomeDetailView: View {
                         NavigationLink(value: AppRoute.inventory(home: home.id, room: nil)) {
                             Label("Inventory", systemImage: "shippingbox")
                         }
+                        Button {
+                            startShelfScan(in: home)
+                        } label: {
+                            Label("Scan a shelf", systemImage: "books.vertical")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(home.rooms.isEmpty)
                     } footer: {
                         Text(layoutCaption(home))
                     }
@@ -213,6 +230,22 @@ struct HomeDetailView: View {
         .fullScreenCover(item: $outdoorScan) { launch in
             OutdoorScanView(launch: launch) { outdoorScan = nil }
         }
+        .fullScreenCover(item: $shelfScan) { launch in
+            ShelfScanView(launch: launch) { shelfScan = nil }
+        }
+        .navigationDestination(isPresented: $openModelForFocus) {
+            HomeViewer(homeID: homeID, showsPlan: false)
+        }
+        .confirmationDialog("Scan a shelf in which room?", isPresented: $pickingShelfRoom, titleVisibility: .visible) {
+            if let home {
+                ForEach(home.rooms) { room in
+                    Button(room.name) {
+                        shelfScan = ShelfScanLaunch(homeID: home.id, roomID: room.id)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .alert("Low storage", isPresented: storageAlertPresented) {
             Button("Scan anyway") {
                 scanning = pendingLaunch
@@ -314,6 +347,14 @@ struct HomeDetailView: View {
 
     private var errorPresented: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    private func startShelfScan(in home: Home) {
+        if home.rooms.count == 1, let room = home.rooms.first {
+            shelfScan = ShelfScanLaunch(homeID: home.id, roomID: room.id)
+        } else {
+            pickingShelfRoom = true
+        }
     }
 
     private func previewLayers(_ home: Home) -> [PlanLayer] {

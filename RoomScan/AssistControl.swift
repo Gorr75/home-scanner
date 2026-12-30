@@ -9,6 +9,8 @@ struct AssistControl: View {
     @AppStorage(AssistPreference.speechPathKey) private var speechPathRaw = AssistSpeechPath.onDevice.rawValue
 
     var pins: [DevicePin]
+    var home: Home
+    var onLocate: (ItemSearchHit) -> Void = { _ in }
     var refresh: () async -> Void
 
     private var speechPath: AssistSpeechPath {
@@ -70,6 +72,8 @@ struct AssistControl: View {
                     .onChanged { _ in
                         guard !session.holding else { return }
                         Task {
+                            session.home = home
+                            session.onLocate = onLocate
                             await session.beginPushToTalk(
                                 configured: assistant.isConfigured,
                                 speechPath: speechPath
@@ -78,6 +82,8 @@ struct AssistControl: View {
                     }
                     .onEnded { _ in
                         Task {
+                            session.home = home
+                            session.onLocate = onLocate
                             await session.endPushToTalk(
                                 configured: assistant.isConfigured,
                                 speechPath: speechPath,
@@ -90,7 +96,7 @@ struct AssistControl: View {
                     }
             )
             .accessibilityLabel("Hold to talk to Assist")
-            .accessibilityHint("Hold, speak, then release.")
+            .accessibilityHint("Hold, speak, then release. Ask where an item is to find it on this device.")
             .accessibilityAddTraits(.isButton)
     }
 

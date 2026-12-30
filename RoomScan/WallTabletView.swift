@@ -10,6 +10,7 @@ struct WallTabletView: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
+    @Environment(ItemFocusBoard.self) private var itemFocus
     @Environment(\.dismiss) private var dismiss
     @StateObject private var assist = AssistSession()
     @AppStorage(AssistPreference.wakeWordKey) private var wakeWordOn = false
@@ -28,6 +29,9 @@ struct WallTabletView: View {
     @State private var showConfig = false
     @State private var cameraFeed = WallTabletCameraFeed()
     @State private var weather: WeatherSample?
+    @State private var pulsePosition: Vec3?
+    @State private var pulseToken = 0
+    @State private var itemCamera: CameraViewpoint?
     @State private var calendarEvents: [CalendarEventSample] = []
     @State private var zoomMemory = KioskEventZoomMemory.empty
     @State private var cameraLinks: [RoomCameraLink] = []
@@ -185,7 +189,7 @@ struct WallTabletView: View {
                     pins: home.pins,
                     looksByEntity: pinBoard.looksByEntity(for: home.pins),
                     focusedRoomID: focusedRoomID,
-                    camera: camera(for: home, poses: poses),
+                    camera: itemCamera ?? camera(for: home, poses: poses),
                     cameraToken: cameraToken,
                     renderingPaused: idle.renderingPaused,
                     daylight: tint,
@@ -204,9 +208,20 @@ struct WallTabletView: View {
                     seasonLook: look,
                     onOpenYardMarker: { marker in
                         openYardMarker(marker, in: home)
-                    }
+                    },
+                    pulsePosition: pulsePosition,
+                    pulseToken: pulseToken
                 )
                 .ignoresSafeArea()
+
+                VStack {
+                    ItemSearchBar(home: home, onCharcoal: true) { hit in
+                        applyItemFocus(hit, in: home, poses: poses)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 56)
+                    Spacer()
+                }
 
                 pillLayer(pills, focused: focusedRoomID != nil)
 
@@ -324,6 +339,10 @@ struct WallTabletView: View {
                 AssistControl(
                     session: assist,
                     pins: home.pins,
+                    home: home,
+                    onLocate: { hit in
+                        applyItemFocus(hit, in: home, poses: WallTabletLayout.poses(for: home))
+                    },
                     refresh: { await pinBoard.refresh(pins: home.pins) }
                 )
                 if focusedRoomID != nil {
@@ -496,7 +515,26 @@ struct WallTabletView: View {
         } else {
             focusedRoomID = id
         }
+        itemCamera = nil
         cameraToken += 1
+    }
+
+    private func applyItemFocus(_ hit: ItemSearchHit, in home: Home, poses: [WallTabletRoomPose]) {
+        wake()
+        if let roomID = hit.roomID {
+            focusedRoomID = roomID
+        }
+        guard let point = ItemFocusMath.displayPosition(of: hit, poses: poses) else { return }
+        itemCamera = CameraViewpoint.framed(on: point)
+        cameraToken += 1
+        pulsePosition = point
+        pulseToken += 1
+        if home.pins.contains(where: { $0.id == hit.id }) {
+            assist.highlight.pinIDs.insert(hit.id)
+        }
+        if let roomID = hit.roomID {
+            assist.highlight.roomIDs.insert(roomID)
+        }
     }
 
     private func togglePin(_ id: UUID, in home: Home) {
@@ -514,6 +552,11 @@ struct WallTabletView: View {
 
     private func armWakeWord() async {
         let path = AssistSpeechPath(rawValue: speechPathRaw) ?? .onDevice
+        assist.home = home
+        assist.onLocate = { hit in
+            guard let home else { return }
+            applyItemFocus(hit, in: home, poses: WallTabletLayout.poses(for: home))
+        }
         await assist.startWakeWordIfNeeded(
             enabled: wakeWordOn,
             wallTabletOpen: true,

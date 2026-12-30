@@ -75,6 +75,12 @@ struct RoomModelView: UIViewRepresentable {
     var onPlaceYardCamera: (Vec3) -> Void = { _ in }
     var onAdjustYardCamera: (YardCameraPin) -> Void = { _ in }
     var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
+    /// Close camera used when search or a locate question flies to an item.
+    var focusViewpoint: CameraViewpoint? = nil
+    var focusToken: Int = 0
+    /// Display-space point of the item that should pulse.
+    var pulsePosition: Vec3? = nil
+    var pulseToken: Int = 0
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -161,6 +167,12 @@ struct RoomModelView: UIViewRepresentable {
             }
             context.coordinator.appliedViewpoint = savedViewpoint
         }
+        if focusToken != context.coordinator.focusToken, let scene = view.scene {
+            context.coordinator.focusToken = focusToken
+            if focusToken > 0, let focusViewpoint {
+                flyCamera(focusViewpoint, in: view, scene: scene)
+            }
+        }
         if captureToken != context.coordinator.lastCaptureToken {
             context.coordinator.lastCaptureToken = captureToken
             if captureToken > 0, let node = view.pointOfView {
@@ -175,6 +187,10 @@ struct RoomModelView: UIViewRepresentable {
             applyLighting(to: scene, in: view)
             replacePins(in: scene)
             replaceAssistHighlights(in: scene)
+            if pulseToken != context.coordinator.pulseToken {
+                context.coordinator.pulseToken = pulseToken
+                ItemPulse.replace(in: scene, at: pulsePosition, token: pulseToken)
+            }
             replaceMarkup(in: scene)
             replaceFurniture(in: scene)
             replaceTextures(in: scene)
@@ -827,6 +843,14 @@ struct RoomModelView: UIViewRepresentable {
         view.pointOfView = cameraNode
     }
 
+    private func flyCamera(_ viewpoint: CameraViewpoint, in view: SCNView, scene: SCNScene) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.7
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        placeCamera(viewpoint, in: view, scene: scene)
+        SCNTransaction.commit()
+    }
+
     private func makeCamera(in scene: SCNScene, fieldOfView: Double) -> SCNNode {
         scene.rootNode.childNode(withName: "camera", recursively: false)?.removeFromParentNode()
         let cameraNode = SCNNode()
@@ -950,6 +974,8 @@ struct RoomModelView: UIViewRepresentable {
         var cameraToken = -1
         var appliedViewpoint: CameraViewpoint?
         var lastCaptureToken = 0
+        var focusToken = 0
+        var pulseToken = 0
         var renderedUSDZ = false
         var cloudSignature: Int?
         var driftSignature: String?

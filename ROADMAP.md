@@ -6,7 +6,7 @@ Phone upload to Home Assistant is live. The app reads entity state over REST and
 
 The main purpose is exporting rooms and layouts to Home Assistant. The app stays fully useful on its own. Scanning, measuring, annotations, inventory, editing, furniture, walkthrough, and checklists work with no Home Assistant connection. Home Assistant adds live state, device control, and the Lovelace dashboard on top. Maintenance checklists export to Home Assistant to-dos when the phone is connected, and they work as in-app reminders otherwise.
 
-The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, the v0.5 plan editor, and wall-tablet Phase 1 are in the app. Sweet Home 3D export is deferred. Next, Next batch, After that, Later, and Engineering follow.
+The Lovelace card, live light colour in the 3D view, placing pins from areas, daylight by time of day, the v0.4 floor switcher, saved viewpoints, day and night plates, the photo-real tablet card, the furniture catalog, the multi-floor dollhouse, the v0.5 plan editor, wall-tablet Phase 1, drone photogrammetry import, and the find-anything item index are in the app. Sweet Home 3D export is deferred. Next, Next batch, After that, Later, and Engineering follow.
 
 ## Now
 
@@ -65,6 +65,14 @@ Done. The outdoor site plan, including the earlier floor-plan and photos import 
 - Yard cameras on the plan and the 3D view. A camera pin stores position, heading, field of view, and range, set with handles. The view cone draws faintly while editing. The pin links a `camera.*` entity and its person, vehicle, animal, motion, and event entities, suggested from the shared device or name prefix.
 - Live detection markers. When a linked person, vehicle, or animal detection turns on, one stylised marker appears inside that camera's cone, drifts gently, and fades after the detection clears. A tap opens the live camera thumbnail. The markers show in the home 3D view, wall-tablet mode, and walk mode. A Settings demo plays sample detections. With the demo off and no detection on, nothing appears.
 - Seasons. The outdoor lawn, vegetation, and daylight warmth follow the season from the date and the home's latitude, including the southern hemisphere. Snow covers the ground and roof when the weather entity reports snow and the temperature is below about 1°C, then lingers for a configurable time on top of the falling-snow particles. Settings can force a season for preview.
+
+## Find anything
+
+Done. A shelf, cupboard, garage wall, or wine rack in an already-scanned room can be indexed on the device. The scan uses ARKit world tracking and LiDAR depth. When the home has a saved world map, the session tries to relocalise into that map; otherwise positions stay in the current session, treated as the room frame. On-device Vision reads spines and labels (`VNRecognizeTextRequest`), classifies crops, and asks Visual Look Up when the device supports it. Each item is pinned in 3D, heights are clustered into shelf levels, and a cropped thumbnail is saved. A review sheet can rename, merge, and delete before anything is written. Saved items join the existing room inventory (`source` `shelf`) and a matching room pin. They are not a second catalog.
+
+A global search field ranks inventory, pins, and notes. Picking a result flies the 3D viewer to that item and pulses a highlight. Assist push-to-talk, including on-device speech, answers `where is X` and `var är X` from this index with the room name and shelf, then highlights the item. That path does not need Home Assistant. Other Assist questions still need a connection.
+
+`layout.json` stays `roomscan.home` version 1. When any inventory item has a position, the document also carries a versioned `item_index` (`version` 1) with `room_id`, `shelf_level`, `position`, and `label`, so Home Assistant can read it later. The app stays fully useful with no Home Assistant connection.
 
 ## Next
 

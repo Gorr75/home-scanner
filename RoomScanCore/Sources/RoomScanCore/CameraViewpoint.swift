@@ -40,6 +40,20 @@ public struct CameraViewpoint: Codable, Equatable, Sendable {
         )
     }
 
+    /// Close framing used when search or a locate question flies to one item.
+    public static func framed(on point: Vec3, distance: Double = 0.9) -> CameraViewpoint {
+        let span = distance.isFinite && distance > 0.2 ? distance : 0.9
+        return CameraViewpoint(
+            position: Vec3(
+                x: point.x + span * 0.28,
+                y: point.y + span * 0.22,
+                z: point.z + span
+            ),
+            target: point,
+            fieldOfView: 42
+        )
+    }
+
     /// The same rigid move the align step applies to the room, its pins, and its furniture.
     public func transformed(by rigid: RigidYaw) -> CameraViewpoint {
         CameraViewpoint(

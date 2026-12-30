@@ -7,6 +7,7 @@ struct RoomDetailView: View {
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(UndoCenter.self) private var undo
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(ItemFocusBoard.self) private var itemFocus
 
     let homeID: UUID
     let roomID: UUID
@@ -51,6 +52,11 @@ struct RoomDetailView: View {
     @State private var showNotes = false
     @State private var showInventoryMarkers = false
     @State private var showWalk = false
+    @State private var shelfScan: ShelfScanLaunch?
+    @State private var focusViewpoint: CameraViewpoint?
+    @State private var focusToken = 0
+    @State private var pulsePosition: Vec3?
+    @State private var pulseToken = 0
     @AppStorage(DaylightPreference.enabledKey) private var daylightEnabled = true
     @Environment(\.dismiss) private var dismiss
 
@@ -72,6 +78,11 @@ struct RoomDetailView: View {
         Group {
             if let home, let room {
                 VStack(spacing: 0) {
+                    ItemSearchBar(home: home, onCharcoal: viewing) { hit in
+                        applyItemFocus(hit, in: home, room: room)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
                     Picker("View", selection: $page) {
                         ForEach(Page.allCases) { page in
                             Text(page.rawValue).tag(page)
@@ -231,6 +242,13 @@ struct RoomDetailView: View {
         .fullScreenCover(isPresented: $showWalk) {
             WalkModeView(homeID: homeID, startRoomID: roomID)
         }
+        .fullScreenCover(item: $shelfScan) { launch in
+            ShelfScanView(launch: launch) { shelfScan = nil }
+        }
+        .onAppear { consumePendingFocus() }
+        .onChange(of: itemFocus.pulseToken) { _, _ in
+            consumePendingFocus()
+        }
         .fullScreenCover(isPresented: $rescanning) {
             ScanRoomView(launch: ScanLaunch(
                 homeID: homeID,
@@ -265,12 +283,21 @@ struct RoomDetailView: View {
                 roomID: route.roomID,
                 item: route.item,
                 onSave: { item in
-                    mutate { $0.upsertInventory(item, in: route.roomID) }
+                    mutate {
+                        $0.upsertInventory(item, in: route.roomID)
+                        $0.upsertItemPin(for: item, in: route.roomID)
+                    }
                 },
                 onDelete: { item in
-                    mutate { $0.deleteInventory(id: item.id, in: route.roomID) }
+                    mutate {
+                        $0.deleteInventory(id: item.id, in: route.roomID)
+                        $0.deleteItemPin(id: item.id)
+                    }
                     undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
-                        mutate { $0.upsertInventory(item, in: route.roomID) }
+                        mutate {
+                            $0.upsertInventory(item, in: route.roomID)
+                            $0.upsertItemPin(for: item, in: route.roomID)
+                        }
                     } commit: {
                         for relative in item.photos + [item.receipt].compactMap({ $0 }) {
                             store.removeMedia(homeId: homeID, relative: relative)
@@ -369,7 +396,11 @@ struct RoomDetailView: View {
                 onSelectMarkup: { selectMarkup($0, in: home) },
                 pointCloud: loadedCloud,
                 modelMix: loadedCloud == nil ? 1 : modelMix,
-                driftHighlight: summary?.worst
+                driftHighlight: summary?.worst,
+                focusViewpoint: focusViewpoint,
+                focusToken: focusToken,
+                pulsePosition: pulsePosition,
+                pulseToken: pulseToken
             )
             .task(id: overlayToken(room)) {
                 await loadOverlay(for: room)
@@ -691,6 +722,9 @@ struct RoomDetailView: View {
                     }
                 }
                 Button("Walk through") { showWalk = true }
+                Button("Scan a shelf") {
+                    shelfScan = ShelfScanLaunch(homeID: homeID, roomID: roomID)
+                }
                 Button("Notes") { showNotes = true }
                 Button(showInventoryMarkers ? "Hide inventory pins" : "Show inventory pins") {
                     showInventoryMarkers.toggle()
@@ -1130,6 +1164,27 @@ struct RoomDetailView: View {
             home.rooms = edited.rooms
             home.pins = edited.pins
         }
+    }
+
+    private func consumePendingFocus() {
+        guard let home, let room, let hit = itemFocus.consume(roomID: roomID) else { return }
+        applyItemFocus(hit, in: home, room: room)
+    }
+
+    private func applyItemFocus(_ hit: ItemSearchHit, in home: Home, room: Room) {
+        if hit.kind == .pin { selectedPinID = hit.id }
+        if hit.kind == .inventory {
+            showInventoryMarkers = true
+            markup.selectedID = hit.id
+        }
+        if hit.kind == .note { markup.selectedID = hit.id }
+        guard hit.roomID == nil || hit.roomID == roomID else { return }
+        page = .model
+        guard let point = ItemFocusMath.displayPosition(of: hit, layers: PlanLayers.single(room)) else { return }
+        focusViewpoint = CameraViewpoint.framed(on: point)
+        focusToken += 1
+        pulsePosition = point
+        pulseToken += 1
     }
 
     private func placeNote(at point: Vec3, layers: [PlanLayer]) {
