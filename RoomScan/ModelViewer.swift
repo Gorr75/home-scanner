@@ -81,6 +81,9 @@ struct RoomModelView: UIViewRepresentable {
     /// Display-space point of the item that should pulse.
     var pulsePosition: Vec3? = nil
     var pulseToken: Int = 0
+    var reduceMotion: Bool = false
+    var livingCaptureToken: Int = 0
+    var onCaptureLivingViewpoint: ((CameraViewpoint) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -183,9 +186,33 @@ struct RoomModelView: UIViewRepresentable {
                 }
             }
         }
+        if livingCaptureToken != context.coordinator.lastLivingCaptureToken {
+            context.coordinator.lastLivingCaptureToken = livingCaptureToken
+            if livingCaptureToken > 0, let node = view.pointOfView {
+                let viewpoint = capturedViewpoint(from: node)
+                let report = onCaptureLivingViewpoint
+                DispatchQueue.main.async {
+                    report?(viewpoint)
+                }
+            }
+        }
         if let scene = view.scene {
             applyLighting(to: scene, in: view)
             replacePins(in: scene)
+            LivingScene.applyDeviceLights(
+                in: scene,
+                pins: pins,
+                looksByEntity: looksByEntity,
+                worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                daylightKey: lighting.key
+            )
+            LivingScene.replaceProxies(
+                in: scene,
+                pins: pins,
+                looksByEntity: looksByEntity,
+                worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                reduceMotion: reduceMotion
+            )
             replaceAssistHighlights(in: scene)
             if pulseToken != context.coordinator.pulseToken {
                 context.coordinator.pulseToken = pulseToken
@@ -677,9 +704,7 @@ struct RoomModelView: UIViewRepresentable {
             let sphereNode = SCNNode(geometry: sphere)
             sphereNode.position = SCNVector3(Float(world.x), Float(world.y), Float(world.z))
             root.addChildNode(sphereNode)
-            if lampOn, daylight != nil, let look {
-                root.addChildNode(lampLight(look, at: world))
-            }
+            // Device lights live on the scene root so the cap and warm ambient stay shared.
             let caption = captionByPin[pin.id]
             let label = caption.map { "\(pin.name)\n\($0)" } ?? pin.name
             let textNode = labelNode(label)
@@ -845,7 +870,7 @@ struct RoomModelView: UIViewRepresentable {
 
     private func flyCamera(_ viewpoint: CameraViewpoint, in view: SCNView, scene: SCNScene) {
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.7
+        SCNTransaction.animationDuration = LivingScene.flyDuration(reduceMotion: reduceMotion)
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         placeCamera(viewpoint, in: view, scene: scene)
         SCNTransaction.commit()
@@ -974,6 +999,7 @@ struct RoomModelView: UIViewRepresentable {
         var cameraToken = -1
         var appliedViewpoint: CameraViewpoint?
         var lastCaptureToken = 0
+        var lastLivingCaptureToken = 0
         var focusToken = 0
         var pulseToken = 0
         var renderedUSDZ = false

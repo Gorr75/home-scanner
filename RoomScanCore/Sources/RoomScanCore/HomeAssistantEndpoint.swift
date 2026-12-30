@@ -205,6 +205,11 @@ public struct HAEntityRecord: Equatable, Sendable, Identifiable {
     public var elevation: Double?
     public var nextRising: Date?
     public var nextSetting: Date?
+    public var colorTempKelvin: Double?
+    public var coverPosition: Double?
+    public var deviceClass: String?
+    public var lastChanged: Date?
+    public var hvacAction: String?
 
     public init(
         entityId: String,
@@ -218,7 +223,12 @@ public struct HAEntityRecord: Equatable, Sendable, Identifiable {
         blue: Double? = nil,
         elevation: Double? = nil,
         nextRising: Date? = nil,
-        nextSetting: Date? = nil
+        nextSetting: Date? = nil,
+        colorTempKelvin: Double? = nil,
+        coverPosition: Double? = nil,
+        deviceClass: String? = nil,
+        lastChanged: Date? = nil,
+        hvacAction: String? = nil
     ) {
         self.entityId = entityId
         self.state = state
@@ -232,6 +242,11 @@ public struct HAEntityRecord: Equatable, Sendable, Identifiable {
         self.elevation = elevation
         self.nextRising = nextRising
         self.nextSetting = nextSetting
+        self.colorTempKelvin = colorTempKelvin
+        self.coverPosition = coverPosition
+        self.deviceClass = deviceClass
+        self.lastChanged = lastChanged
+        self.hvacAction = hvacAction
     }
 
     public var id: String { entityId }
@@ -249,7 +264,12 @@ public struct HAEntityRecord: Equatable, Sendable, Identifiable {
             blue: blue,
             elevation: elevation,
             nextRising: nextRising,
-            nextSetting: nextSetting
+            nextSetting: nextSetting,
+            colorTempKelvin: colorTempKelvin,
+            coverPosition: coverPosition,
+            deviceClass: deviceClass,
+            lastChanged: lastChanged,
+            hvacAction: hvacAction
         )
     }
 
@@ -440,8 +460,19 @@ enum HomeAssistantDecoding {
             blue: light.blue,
             elevation: sun ? DaylightMath.number(from: attributes?["elevation"]) : nil,
             nextRising: sun ? DaylightMath.date(from: attributes?["next_rising"]) : nil,
-            nextSetting: sun ? DaylightMath.date(from: attributes?["next_setting"]) : nil
+            nextSetting: sun ? DaylightMath.date(from: attributes?["next_setting"]) : nil,
+            colorTempKelvin: LightColorMath.kelvin(from: attributes),
+            coverPosition: domain == "cover" ? doubleAttribute(attributes?["current_position"]) : nil,
+            deviceClass: attributes?["device_class"] as? String,
+            lastChanged: DaylightMath.date(from: dictionary["last_changed"]),
+            hvacAction: attributes?["hvac_action"] as? String
         )
+    }
+
+    private static func doubleAttribute(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text) }
+        return nil
     }
 
     private static func stateString(_ value: Any?) -> String {

@@ -18,7 +18,7 @@ Bundle id: `se.jansson.homescan`.
 1. Open `HomeScanner.xcodeproj`.
 2. Select the HomeScanner scheme and target, then set your Development Team. The project uses automatic signing and does not pick a team for you.
 3. On a LiDAR device: create a home, scan a room, name it, then scan the next room through the shared doorway and use **Combine into one floor**.
-4. In the simulator: run the app and tap **Sample**. That installs a two-room apartment (kitchen and living room) with a USDZ model, a floor plan, and four device pins backed by mock states.
+4. In the simulator: run the app and tap **Sample**. That installs a two-room apartment (kitchen and living room) with a USDZ model, a floor plan, and device pins backed by mock states, including a kitchen window at 62% and a driveway gate.
 
 Scans are written under the app's Documents folder (`Homes/<id>/`), which the Files app can see.
 
@@ -36,6 +36,7 @@ Scans are written under the app's Documents folder (`Homes/<id>/`), which the Fi
 - Place, move, and delete device pins by tapping the 3D model or the floor plan. Each pin has a name, a type, a 3D position, and an optional Home Assistant `entity_id` such as `light.kitchen`.
 - Connect Home Assistant in Settings, test the connection, and pick an entity from the server's list while editing a pin.
 - Show live light, switch, and sensor readings on the pins. Lights use the entity colour and brightness. Tap a light, switch, or fan pin in the 3D view to toggle it, and dim a light from the bar under the model. The app polls the REST API and subscribes to `state_changed` on the websocket.
+- Light pins cast a real scene light onto the scanned mesh, using colour temperature and brightness. Covers, windows, doors, gates, and blinds animate a simple proxy to the Home Assistant position. On the iPad 3D model and the wall tablet, a bottom bar holds camera bookmarks, scene and script buttons, and All off. Suggestion cards offer Turn off heating, Close, or Turn off from local rules.
 - Place unmatched devices into rooms from Home Assistant areas, friendly names, and entity ids. Pins you already linked stay where you put them.
 - Send the layout and a model to Home Assistant, or share a `.zip` and a floor-plan PDF.
 - Read furniture labels and dimensions, compare two scans, and lay a sensor heatmap over the plan.

@@ -29,6 +29,11 @@ struct SettingsView: View {
     @AppStorage(YardPreference.latitudeSetKey) private var latitudeSet = false
     @AppStorage(YardPreference.snowLingerKey) private var snowLinger = SeasonMath.defaultLinger
     @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @AppStorage(SuggestionPreference.climateKey) private var suggestClimate = true
+    @AppStorage(SuggestionPreference.gateKey) private var suggestGate = true
+    @AppStorage(SuggestionPreference.gateMinutesKey) private var suggestGateMinutes = 10.0
+    @AppStorage(SuggestionPreference.emptyLightsKey) private var suggestEmptyLights = true
+    @AppStorage(SuggestionPreference.emptyMinutesKey) private var suggestEmptyMinutes = 15.0
     @AppStorage(PhotogrammetryPreference.includeInHAGLBKey) private var includePhotogrammetryInHA = false
     @State private var latitudeReader = YardLatitudeReader()
 
@@ -178,6 +183,23 @@ struct SettingsView: View {
                     Text("Yard, seasons, and cameras")
                 } footer: {
                     Text("The outdoor lawn and plants follow the season from the date and this latitude. South of the equator the seasons reverse. Snow covers the ground and roof when the weather entity reports snow and the temperature is below about 1°C, then stays for the linger time. Sample detections place a person, a vehicle, and an animal in each camera cone so you can preview the markers with no Home Assistant connection. Place cameras from the 3D model or the floor plan.")
+                }
+                Section {
+                    Toggle("Window open while heating", isOn: $suggestClimate)
+                    Toggle("Gate or garage left open", isOn: $suggestGate)
+                    Stepper(value: $suggestGateMinutes, in: 1...120, step: 1) {
+                        Text("Gate open \(Int(suggestGateMinutes.rounded())) min")
+                            .monospacedDigit()
+                    }
+                    Toggle("Lights on in an empty room", isOn: $suggestEmptyLights)
+                    Stepper(value: $suggestEmptyMinutes, in: 1...180, step: 1) {
+                        Text("No motion \(Int(suggestEmptyMinutes.rounded())) min")
+                            .monospacedDigit()
+                    }
+                } header: {
+                    Text("Suggestion cards")
+                } footer: {
+                    Text("These cards sit on the 3D home and the wall tablet. A tap calls Home Assistant when you are connected, and the sample states when you are not. Closing a gate needs a hold.")
                 }
                 Section {
                     Toggle("Use photogrammetry in the Home Assistant GLB", isOn: $includePhotogrammetryInHA)

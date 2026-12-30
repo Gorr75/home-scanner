@@ -32,6 +32,7 @@ struct WallTabletSceneView: UIViewRepresentable {
     var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
     var pulsePosition: Vec3? = nil
     var pulseToken: Int = 0
+    var reduceMotion: Bool = false
 
     @Environment(HomeStore.self) private var tabletStore
 
@@ -95,6 +96,20 @@ struct WallTabletSceneView: UIViewRepresentable {
             applyLighting(to: scene, in: view)
             applySky(to: scene, in: view)
             replacePins(in: scene)
+            LivingScene.applyDeviceLights(
+                in: scene,
+                pins: pins,
+                looksByEntity: looksByEntity,
+                worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                daylightKey: (daylight ?? .studio).key
+            )
+            LivingScene.replaceProxies(
+                in: scene,
+                pins: pins,
+                looksByEntity: looksByEntity,
+                worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                reduceMotion: reduceMotion
+            )
             applyFocus(in: scene)
             replaceAssistHighlights(in: scene)
             if pulseToken != context.coordinator.pulseToken {
@@ -497,7 +512,7 @@ struct WallTabletSceneView: UIViewRepresentable {
         }
         if animated {
             SCNTransaction.begin()
-            SCNTransaction.animationDuration = 0.7
+            SCNTransaction.animationDuration = LivingScene.flyDuration(reduceMotion: reduceMotion)
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             apply()
             SCNTransaction.commit()

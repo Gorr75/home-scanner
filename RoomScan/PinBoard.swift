@@ -117,6 +117,25 @@ final class PinBoard {
         }
     }
 
+    func callService(domain: String, service: String, entityIds: [String], data: [String: String] = [:]) async {
+        do {
+            try await provider.callService(domain: domain, service: service, entityIds: entityIds, data: data)
+            lastError = nil
+            await refresh(pins: watched)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func turnOffLights(entityIds: [String]) async {
+        let ids = entityIds.compactMap { raw -> String? in
+            if case .valid(let id) = EntityIDRules.check(raw) { return id }
+            return nil
+        }.filter { $0.hasPrefix("light.") }
+        guard !ids.isEmpty else { return }
+        await callService(domain: "light", service: "turn_off", entityIds: ids)
+    }
+
     func setBrightness(_ level: Double, pin: DevicePin) async {
         guard let raw = pin.entityId, case .valid(let id) = EntityIDRules.check(raw) else { return }
         do {

@@ -12,6 +12,7 @@ struct WalkModeView: View {
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let homeID: UUID
     var startRoomID: UUID? = nil
@@ -121,7 +122,8 @@ struct WalkModeView: View {
                     seasonLook: look,
                     onOpenYardMarker: { marker in
                         openYardMarker(marker, in: home)
-                    }
+                    },
+                    reduceMotion: reduceMotion
                 )
                 .ignoresSafeArea()
 

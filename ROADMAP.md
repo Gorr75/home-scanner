@@ -74,6 +74,14 @@ A global search field ranks inventory, pins, and notes. Picking a result flies t
 
 `layout.json` stays `roomscan.home` version 1. When any inventory item has a position, the document also carries a versioned `item_index` (`version` 1) with `room_id`, `shelf_level`, `position`, and `label`, so Home Assistant can read it later. The app stays fully useful with no Home Assistant connection.
 
+## Living 3D home
+
+Done. The 3D home, wall tablet, and walk view light the scanned mesh from light pins. Each on-light becomes a point or spot at the pin, using Home Assistant colour temperature and brightness. When several lights are on, the ambient fill warms. At most eight scene lights stay active; any further on-light keeps an emissive pin glow. Cover, window, door, gate, garage, and blind entities, plus door and window `binary_sensor`s, animate a hinged panel, sliding gate, rolling blind, or slats to the Home Assistant position. The pin editor stores the proxy shape and size.
+
+The wall tablet and the iPad 3D model have a bottom bar of named camera bookmarks, Home Assistant scene and script buttons, and **All off**. All off holds to confirm with the same hold control as delete. Suggestion cards watch local rules: a window or door open while heating is on, a gate or garage open longer than N minutes, and lights on in a room with no motion for N minutes. The card button calls the matching service and flies the camera to the device. Rules toggle in Settings. Closing a gate needs a hold. With no Home Assistant connection the sample states still drive the lights, proxies, and cards.
+
+The light mapping, cover-position mapping, and rule engine live in `RoomScanCore` with tests. Reduce Motion skips the proxy and camera flights. Values use monospaced digits.
+
 ## Next
 
 In this order:
@@ -194,6 +202,7 @@ The groups come from products that already sit next to Home Assistant, from phon
 - [Tyler Scott's family-app 3D dashboard](https://x.com/TylerScott4499/status/2136110396948013404) (24 Dec 2026): peel-back floors, room zoom, first-person Walk-Around mode, live device pins, and a sky synced to local weather (day, dusk, starry night, rain, snow). First-person walkthrough and the Phase 2 weather sky in Next batch take those. Home Scanner keeps SceneKit on the device and `<model-viewer>` in the card.
 - [Thorsten Ball's house photos and blueprint](https://x.com/thorstenball/status/2136480465544450458) (25 Dec 2026): ten house photos plus a blueprint PDF became a 3D house dashboard. Outdoor site plan takes the photo, drone, and blueprint path, and still prefers a LiDAR mesh when the phone can walk the outside.
 - [Hanteta's 3D Home Reality View](https://x.com/Hanteta_/status/2136429466830397654) (25 Dec 2026): five security cameras drive a 3D home view where passing cars and people show live, lights, the garage, and the front door stay linked, and snow, rain, and the seasons follow the weather. Yard cameras, detection markers, and seasons take that outdoor picture. Home Scanner keeps SceneKit on the device, places each camera by hand with a view cone, and draws one marker per camera per class from the detection state rather than tracking a path across the yard.
+- [IDV_FPV's Home Assistant studio replica](https://x.com/IDV_FPV/status/2137638087979069535): an iPad landscape cutaway with pins on devices, lights that illuminate the 3D room, a window that opens to 62%, a bottom bar of camera bookmarks and scenes with All off, and suggestion cards with action buttons. Living 3D home takes that picture. Home Scanner keeps SceneKit, the existing pins, and `HomeStateProvider`.
 
 ## What we keep
 

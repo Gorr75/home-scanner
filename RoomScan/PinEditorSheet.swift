@@ -110,6 +110,29 @@ struct PinEditorSheet: View {
                             .foregroundStyle(Theme.secondary)
                     }
                 }
+                if draft.kind == .cover || draft.kind == .lock || CoverMotion.inferredKind(pin: draft, snapshot: snapshot) != nil {
+                    Section("Opening proxy") {
+                        Picker("Shape", selection: proxyKindBinding) {
+                            Text("Infer from name").tag(Optional<OpeningProxyKind>.none)
+                            ForEach(OpeningProxyKind.allCases, id: \.self) { kind in
+                                Text(kind.label).tag(Optional(kind))
+                            }
+                        }
+                        proxyStepper("Width", value: proxyWidthBinding)
+                        proxyStepper("Height", value: proxyHeightBinding)
+                        proxyStepper("Depth", value: proxyDepthBinding)
+                    }
+                }
+                if draft.kind == .light {
+                    Section("Scene light") {
+                        Picker("Shape", selection: lightShapeBinding) {
+                            Text("Infer from height").tag(Optional<SceneLightShape>.none)
+                            ForEach(SceneLightShape.allCases, id: \.self) { shape in
+                                Text(shape.label).tag(Optional(shape))
+                            }
+                        }
+                    }
+                }
                 Section("Position (meters)") {
                     coordinate("X", value: $draft.position.x)
                     coordinate("Z", value: $draft.position.z)
@@ -200,6 +223,33 @@ struct PinEditorSheet: View {
         case .invalid:
             let trimmed = entityField.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
+        }
+    }
+
+    private var proxyKindBinding: Binding<OpeningProxyKind?> {
+        Binding(get: { draft.proxyKind }, set: { draft.proxyKind = $0 })
+    }
+
+    private var lightShapeBinding: Binding<SceneLightShape?> {
+        Binding(get: { draft.lightShape }, set: { draft.lightShape = $0 })
+    }
+
+    private var proxyWidthBinding: Binding<Double> {
+        Binding(get: { draft.proxyWidth ?? OpeningProxySize.default.width }, set: { draft.proxyWidth = $0 })
+    }
+
+    private var proxyHeightBinding: Binding<Double> {
+        Binding(get: { draft.proxyHeight ?? OpeningProxySize.default.height }, set: { draft.proxyHeight = $0 })
+    }
+
+    private var proxyDepthBinding: Binding<Double> {
+        Binding(get: { draft.proxyDepth ?? OpeningProxySize.default.depth }, set: { draft.proxyDepth = $0 })
+    }
+
+    private func proxyStepper(_ title: String, value: Binding<Double>) -> some View {
+        Stepper(value: value, in: 0.05...6, step: 0.05) {
+            Text("\(title)  \(value.wrappedValue, format: .number.precision(.fractionLength(2))) m")
+                .monospacedDigit()
         }
     }
 

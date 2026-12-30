@@ -189,6 +189,54 @@ public enum SampleApartment {
                 kind: .sensor,
                 entityId: "sensor.living_room_temperature",
                 position: Vec3(x: 8.45, y: 1.45, z: 3.4)
+            ),
+            DevicePin(
+                id: id(0x35),
+                roomId: kitchenID,
+                name: "Kitchen window",
+                kind: .cover,
+                entityId: "cover.kitchen_window",
+                position: Vec3(x: 0.2, y: 1.4, z: 1.5),
+                proxyKind: .hinged,
+                proxyWidth: 1.1,
+                proxyHeight: 1.2,
+                proxyDepth: 0.05
+            ),
+            DevicePin(
+                id: id(0x36),
+                roomId: livingRoomID,
+                name: "Living room heat",
+                kind: .climate,
+                entityId: "climate.living_room",
+                position: Vec3(x: 5.1, y: 1.45, z: 0.3)
+            ),
+            DevicePin(
+                id: id(0x37),
+                roomId: livingRoomID,
+                name: "Living room motion",
+                kind: .sensor,
+                entityId: "binary_sensor.living_room_motion",
+                position: Vec3(x: 7.4, y: 2.2, z: 0.4)
+            ),
+            DevicePin(
+                id: id(0x39),
+                roomId: kitchenID,
+                name: "Kitchen motion",
+                kind: .sensor,
+                entityId: "binary_sensor.kitchen_motion",
+                position: Vec3(x: 3.2, y: 2.2, z: 0.3)
+            ),
+            DevicePin(
+                id: id(0x38),
+                roomId: nil,
+                name: "Driveway gate",
+                kind: .cover,
+                entityId: "cover.driveway_gate",
+                position: Vec3(x: 2.2, y: 1.1, z: 6.4),
+                proxyKind: .sliding,
+                proxyWidth: 2.4,
+                proxyHeight: 1.4,
+                proxyDepth: 0.08
             )
         ]
     }

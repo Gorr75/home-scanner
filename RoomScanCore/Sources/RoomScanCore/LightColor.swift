@@ -72,6 +72,11 @@ enum LightColorMath {
         return (clamp(red / 255), clamp(green / 255), clamp(blue / 255))
     }
 
+    static func kelvin(from attributes: [String: Any]?) -> Double? {
+        guard let attributes else { return nil }
+        return kelvin(from: attributes)
+    }
+
     private static func kelvin(from attributes: [String: Any]) -> Double? {
         if let kelvin = double(attributes["color_temp_kelvin"]), kelvin > 500, kelvin < 20_000 {
             return kelvin

@@ -12,6 +12,7 @@ struct WallTabletView: View {
     @Environment(HomeAssistantSettings.self) private var assistant
     @Environment(ItemFocusBoard.self) private var itemFocus
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var assist = AssistSession()
     @AppStorage(AssistPreference.wakeWordKey) private var wakeWordOn = false
     @AppStorage(AssistPreference.speechPathKey) private var speechPathRaw = AssistSpeechPath.onDevice.rawValue
@@ -51,6 +52,13 @@ struct WallTabletView: View {
     @State private var detectionMemory = YardDetectionMemory.empty
     @State private var yardMarkers: [YardDetectionMarker] = []
     @State private var snowMemory = YardPreference.loadSnowMemory()
+    @State private var confirmAllOff = false
+    @State private var bookmarkName = ""
+    @State private var showBookmarkNamer = false
+    @State private var pendingBookmark: CameraViewpoint?
+    @State private var shortcutName = ""
+    @State private var shortcutEntity = ""
+    @State private var showShortcutEditor = false
 
     private var home: Home? { store.home(id: homeID) }
 
@@ -131,6 +139,17 @@ struct WallTabletView: View {
         .fullScreenCover(isPresented: $showWalk) {
             WalkModeView(homeID: homeID, startRoomID: focusedRoomID)
         }
+        .alert("Name this view", isPresented: $showBookmarkNamer) {
+            TextField("Kitchen", text: $bookmarkName)
+            Button("Save") { saveBookmark() }
+            Button("Cancel", role: .cancel) { pendingBookmark = nil }
+        }
+        .alert("Add scene or script", isPresented: $showShortcutEditor) {
+            TextField("Movie", text: $shortcutName)
+            TextField("scene.movie", text: $shortcutEntity)
+            Button("Save") { saveShortcut() }
+            Button("Cancel", role: .cancel) {}
+        }
         .onChange(of: pinBoard.snapshots) { _, _ in
             tickEventZoom(now: Date())
         }
@@ -210,7 +229,8 @@ struct WallTabletView: View {
                         openYardMarker(marker, in: home)
                     },
                     pulsePosition: pulsePosition,
-                    pulseToken: pulseToken
+                    pulseToken: pulseToken,
+                    reduceMotion: reduceMotion
                 )
                 .ignoresSafeArea()
 
@@ -226,6 +246,31 @@ struct WallTabletView: View {
                 pillLayer(pills, focused: focusedRoomID != nil)
 
                 chrome(home, now: now)
+
+                LivingSuggestionStack(
+                    cards: SuggestionEngine.suggestions(
+                        pins: home.pins,
+                        rooms: home.rooms,
+                        snapshots: pinBoard.snapshots,
+                        settings: SuggestionPreference.load()
+                    ),
+                    onAction: { runSuggestion($0, in: home) },
+                    onHoldAction: { runSuggestion($0, in: home) }
+                )
+                .padding(.leading, 16)
+                .padding(.top, 120)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                if confirmAllOff {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    AllOffConfirmPanel(
+                        onCancel: { confirmAllOff = false },
+                        onConfirm: {
+                            confirmAllOff = false
+                            Task { await turnAllLightsOff(in: home) }
+                        }
+                    )
+                }
 
                 if let focusedRoomID, let room = home.room(id: focusedRoomID) {
                     roomPanel(room, in: home)
@@ -356,10 +401,42 @@ struct WallTabletView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                 }
                 Spacer()
-                WallTabletOverlayBar(showsCameras: assistant.isConfigured || !cameraLinks.isEmpty) { kind in
-                    wake()
-                    overlay = kind
-                    zoomMemory = KioskEventZoom.cancelReturn(zoomMemory)
+                VStack(alignment: .trailing, spacing: 8) {
+                    LivingHomeBar(
+                        bookmarks: home.placedCameraBookmarks,
+                        shortcuts: home.placedSceneShortcuts,
+                        canSaveBookmark: true,
+                        onBookmark: { bookmark in
+                            wake()
+                            itemCamera = bookmark.viewpoint
+                            cameraToken += 1
+                        },
+                        onSaveBookmark: {
+                            wake()
+                            pendingBookmark = itemCamera ?? camera(for: home, poses: WallTabletLayout.poses(for: home))
+                            bookmarkName = ""
+                            showBookmarkNamer = true
+                        },
+                        onShortcut: { shortcut in
+                            wake()
+                            Task { await pinBoard.callService(domain: shortcut.domain, service: "turn_on", entityIds: [shortcut.entityId]) }
+                        },
+                        onAllOff: {
+                            wake()
+                            confirmAllOff = true
+                        }
+                    )
+                    Button("Add scene or script") {
+                        wake()
+                        showShortcutEditor = true
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.mist)
+                    WallTabletOverlayBar(showsCameras: assistant.isConfigured || !cameraLinks.isEmpty) { kind in
+                        wake()
+                        overlay = kind
+                        zoomMemory = KioskEventZoom.cancelReturn(zoomMemory)
+                    }
                 }
             }
             .padding(16)
@@ -534,6 +611,46 @@ struct WallTabletView: View {
         }
         if let roomID = hit.roomID {
             assist.highlight.roomIDs.insert(roomID)
+        }
+    }
+
+    private func saveBookmark() {
+        guard let home, let viewpoint = pendingBookmark else { return }
+        let name = bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? store.updateOptimistically(homeId: home.id) {
+            $0.upsertBookmark(CameraBookmark(name: name.isEmpty ? "View" : name, viewpoint: viewpoint))
+        }
+        pendingBookmark = nil
+    }
+
+    private func saveShortcut() {
+        guard let home else { return }
+        let name = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .valid(let id) = EntityIDRules.check(shortcutEntity) else { return }
+        try? store.updateOptimistically(homeId: home.id) {
+            $0.upsertShortcut(SceneShortcut(name: name.isEmpty ? id : name, entityId: id))
+        }
+        shortcutName = ""
+        shortcutEntity = ""
+    }
+
+    private func turnAllLightsOff(in home: Home) async {
+        let ids = home.pins.compactMap(\.entityId).filter { $0.hasPrefix("light.") }
+        await pinBoard.turnOffLights(entityIds: ids)
+    }
+
+    private func runSuggestion(_ card: HomeSuggestion, in home: Home) {
+        wake()
+        Task {
+            await pinBoard.callService(domain: card.serviceDomain, service: card.service, entityIds: [card.entityId])
+        }
+        if let pinID = card.pinID, let pin = home.pins.first(where: { $0.id == pinID }) {
+            let poses = WallTabletLayout.poses(for: home)
+            let point = WallTabletLayout.displayPosition(of: pin, poses: poses)
+            itemCamera = CameraViewpoint.framed(on: point)
+            cameraToken += 1
+            pulsePosition = point
+            pulseToken += 1
         }
     }
 

@@ -400,7 +400,8 @@ struct RoomDetailView: View {
                 focusViewpoint: focusViewpoint,
                 focusToken: focusToken,
                 pulsePosition: pulsePosition,
-                pulseToken: pulseToken
+                pulseToken: pulseToken,
+                reduceMotion: reduceMotion
             )
             .task(id: overlayToken(room)) {
                 await loadOverlay(for: room)

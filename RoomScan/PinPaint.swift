@@ -9,6 +9,13 @@ struct PinLook: Equatable {
     var red: Double?
     var green: Double?
     var blue: Double?
+    var colorTempKelvin: Double?
+    var coverPosition: Double?
+    var deviceClass: String?
+    var lastChanged: Date?
+    var hvacAction: String?
+    var friendlyName: String?
+    var entityId: String
 
     init(_ snapshot: EntitySnapshot) {
         state = snapshot.state
@@ -17,6 +24,31 @@ struct PinLook: Equatable {
         red = snapshot.red
         green = snapshot.green
         blue = snapshot.blue
+        colorTempKelvin = snapshot.colorTempKelvin
+        coverPosition = snapshot.coverPosition
+        deviceClass = snapshot.deviceClass
+        lastChanged = snapshot.lastChanged
+        hvacAction = snapshot.hvacAction
+        friendlyName = snapshot.friendlyName
+        entityId = snapshot.entityId
+    }
+
+    var snapshot: EntitySnapshot {
+        EntitySnapshot(
+            entityId: entityId,
+            state: state,
+            domain: domain,
+            friendlyName: friendlyName,
+            brightness: brightness,
+            red: red,
+            green: green,
+            blue: blue,
+            colorTempKelvin: colorTempKelvin,
+            coverPosition: coverPosition,
+            deviceClass: deviceClass,
+            lastChanged: lastChanged,
+            hvacAction: hvacAction
+        )
     }
 }
 

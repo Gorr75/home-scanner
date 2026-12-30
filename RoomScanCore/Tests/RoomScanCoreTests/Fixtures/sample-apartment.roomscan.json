@@ -52,6 +52,73 @@
           "z" : 3.4
         },
         "room_id" : "6F0C2A10-4B1E-4E0A-9C11-000000000020"
+      },
+      {
+        "entity_id" : "cover.kitchen_window",
+        "id" : "6F0C2A10-4B1E-4E0A-9C11-000000000035",
+        "kind" : "cover",
+        "name" : "Kitchen window",
+        "position" : {
+          "x" : 0.2,
+          "y" : 1.4,
+          "z" : 1.5
+        },
+        "proxy_depth" : 0.05,
+        "proxy_height" : 1.2,
+        "proxy_kind" : "hinged",
+        "proxy_width" : 1.1,
+        "room_id" : "6F0C2A10-4B1E-4E0A-9C11-000000000010"
+      },
+      {
+        "entity_id" : "climate.living_room",
+        "id" : "6F0C2A10-4B1E-4E0A-9C11-000000000036",
+        "kind" : "climate",
+        "name" : "Living room heat",
+        "position" : {
+          "x" : 5.1,
+          "y" : 1.45,
+          "z" : 0.3
+        },
+        "room_id" : "6F0C2A10-4B1E-4E0A-9C11-000000000020"
+      },
+      {
+        "entity_id" : "binary_sensor.living_room_motion",
+        "id" : "6F0C2A10-4B1E-4E0A-9C11-000000000037",
+        "kind" : "sensor",
+        "name" : "Living room motion",
+        "position" : {
+          "x" : 7.4,
+          "y" : 2.2,
+          "z" : 0.4
+        },
+        "room_id" : "6F0C2A10-4B1E-4E0A-9C11-000000000020"
+      },
+      {
+        "entity_id" : "binary_sensor.kitchen_motion",
+        "id" : "6F0C2A10-4B1E-4E0A-9C11-000000000039",
+        "kind" : "sensor",
+        "name" : "Kitchen motion",
+        "position" : {
+          "x" : 3.2,
+          "y" : 2.2,
+          "z" : 0.3
+        },
+        "room_id" : "6F0C2A10-4B1E-4E0A-9C11-000000000010"
+      },
+      {
+        "entity_id" : "cover.driveway_gate",
+        "id" : "6F0C2A10-4B1E-4E0A-9C11-000000000038",
+        "kind" : "cover",
+        "name" : "Driveway gate",
+        "position" : {
+          "x" : 2.2,
+          "y" : 1.1,
+          "z" : 6.4
+        },
+        "proxy_depth" : 0.08,
+        "proxy_height" : 1.4,
+        "proxy_kind" : "sliding",
+        "proxy_width" : 2.4
       }
     ],
     "rooms" : [

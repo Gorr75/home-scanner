@@ -41,6 +41,7 @@ struct WalkModeSceneView: UIViewRepresentable {
     var yardMarkers: [YardDetectionMarker] = []
     var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
     var onOpenYardMarker: (YardDetectionMarker) -> Void = { _ in }
+    var reduceMotion: Bool = false
 
     @Environment(HomeStore.self) private var walkStore
 
@@ -124,6 +125,20 @@ struct WalkModeSceneView: UIViewRepresentable {
             let pinSignature = Self.pinSignature(pins: pins, looks: looksByEntity)
             if context.coordinator.pinSignature != pinSignature {
                 replacePins(in: scene)
+                LivingScene.applyDeviceLights(
+                    in: scene,
+                    pins: pins,
+                    looksByEntity: looksByEntity,
+                    worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                    daylightKey: (daylight ?? .studio).key
+                )
+                LivingScene.replaceProxies(
+                    in: scene,
+                    pins: pins,
+                    looksByEntity: looksByEntity,
+                    worldPosition: { PlanLayers.displayPosition(of: $0, in: layers) },
+                    reduceMotion: reduceMotion
+                )
                 context.coordinator.pinSignature = pinSignature
             }
         }
