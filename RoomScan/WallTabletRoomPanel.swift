@@ -52,11 +52,11 @@ struct WallTabletRoomPanel: View {
                 }
             }
         }
-        .padding(16)
+        .padding(Theme.nestedPadding)
         .frame(maxWidth: 320, maxHeight: 540, alignment: .topLeading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.nestedOuterRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.nestedOuterRadius, style: .continuous)
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         )
     }
@@ -76,7 +76,7 @@ struct WallTabletRoomPanel: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.chalk)
                     Text(item.stateText)
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(Theme.mist)
                 }
                 Spacer()

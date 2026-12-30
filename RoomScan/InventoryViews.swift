@@ -5,6 +5,7 @@ import RoomScanCore
 
 struct InventoryListView: View {
     @Environment(HomeStore.self) private var store
+    @Environment(UndoCenter.self) private var undo
 
     let homeID: UUID
     var roomID: UUID?
@@ -25,8 +26,7 @@ struct InventoryListView: View {
                         ForEach(InventoryMath.rooms(in: home)) { room in
                             if room.totals.count > 0 {
                                 LabeledContent(room.name) {
-                                    Text(priceText(room.totals))
-                                        .foregroundStyle(Theme.secondary)
+                                    priceLabel(room.totals)
                                 }
                             }
                         }
@@ -148,6 +148,12 @@ struct InventoryListView: View {
         "\(totals.count) · \(InventoryPDF.amount(totals.totalPrice))"
     }
 
+    private func priceLabel(_ totals: InventoryTotals) -> some View {
+        Text(priceText(totals))
+            .monospacedDigit()
+            .foregroundStyle(Theme.secondary)
+    }
+
     private func addManual() {
         guard let home else { return }
         let room = roomID ?? home.rooms.first?.id
@@ -163,7 +169,7 @@ struct InventoryListView: View {
 
     private func merge(_ room: UUID) {
         do {
-            try store.update(homeId: homeID) { $0.mergeInventorySuggestions(in: room) }
+            try store.updateOptimistically(homeId: homeID) { $0.mergeInventorySuggestions(in: room) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -172,7 +178,7 @@ struct InventoryListView: View {
     private func mergeAll() {
         guard let home else { return }
         do {
-            try store.update(homeId: homeID) { home in
+            try store.updateOptimistically(homeId: homeID) { home in
                 for room in home.rooms {
                     home.mergeInventorySuggestions(in: room.id)
                 }
@@ -184,18 +190,22 @@ struct InventoryListView: View {
 
     private func save(_ item: InventoryItem, roomID: UUID) {
         do {
-            try store.update(homeId: homeID) { $0.upsertInventory(item, in: roomID) }
+            try store.updateOptimistically(homeId: homeID) { $0.upsertInventory(item, in: roomID) }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     private func remove(_ item: InventoryItem, roomID: UUID) {
-        for relative in item.photos + [item.receipt].compactMap({ $0 }) {
-            store.removeMedia(homeId: homeID, relative: relative)
-        }
         do {
-            try store.update(homeId: homeID) { $0.deleteInventory(id: item.id, in: roomID) }
+            try store.updateOptimistically(homeId: homeID) { $0.deleteInventory(id: item.id, in: roomID) }
+            undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
+                try? store.updateOptimistically(homeId: homeID) { $0.upsertInventory(item, in: roomID) }
+            } commit: {
+                for relative in item.photos + [item.receipt].compactMap({ $0 }) {
+                    store.removeMedia(homeId: homeID, relative: relative)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -250,8 +260,6 @@ struct InventoryEditorSheet: View {
     @State private var cameraTarget: CameraTarget = .photo
     @State private var libraryItem: PhotosPickerItem?
     @State private var libraryTarget: CameraTarget = .photo
-    @State private var confirmingDelete = false
-
     var onSave: (InventoryItem) -> Void
     var onDelete: (InventoryItem) -> Void
 
@@ -320,7 +328,7 @@ struct InventoryEditorSheet: View {
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 96, height: 96)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous))
                                 }
                             }
                         }
@@ -339,7 +347,7 @@ struct InventoryEditorSheet: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxHeight: 180)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous))
                     }
                     photoButtons(target: .receipt, title: "Add receipt")
                     if receiptImage != nil {
@@ -354,7 +362,14 @@ struct InventoryEditorSheet: View {
                         .lineLimit(3...6)
                 }
                 Section {
-                    Button("Delete item", role: .destructive) { confirmingDelete = true }
+                    HoldToDeleteButton(title: "Hold to delete item") {
+                        onDelete(draft)
+                        dismiss()
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                } footer: {
+                    Text("Hold until the fill completes. Release early to cancel.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -369,13 +384,6 @@ struct InventoryEditorSheet: View {
                     Button("Save") { save() }
                         .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
-            .confirmationDialog("Delete this item?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    onDelete(draft)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
             }
             .sheet(isPresented: $showCamera) {
                 CameraPicker { image in

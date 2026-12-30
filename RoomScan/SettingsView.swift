@@ -80,6 +80,7 @@ struct SettingsView: View {
                         step: 0.05
                     )
                     Text("Eye height \(String(format: "%.2f", walkEyeHeight)) m")
+                        .monospacedDigit()
                         .foregroundStyle(Theme.secondary)
                 } header: {
                     Text("Walk through")

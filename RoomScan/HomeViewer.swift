@@ -5,6 +5,7 @@ struct HomeViewer: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
+    @Environment(UndoCenter.self) private var undo
     let homeID: UUID
     var showsPlan: Bool
     @StateObject private var assist = AssistSession()
@@ -280,10 +281,14 @@ struct HomeViewer: View {
                     mutate { $0.upsertInventory(item, in: route.roomID) }
                 },
                 onDelete: { item in
-                    for relative in item.photos + [item.receipt].compactMap({ $0 }) {
-                        store.removeMedia(homeId: homeID, relative: relative)
-                    }
                     mutate { $0.deleteInventory(id: item.id, in: route.roomID) }
+                    undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
+                        mutate { $0.upsertInventory(item, in: route.roomID) }
+                    } commit: {
+                        for relative in item.photos + [item.receipt].compactMap({ $0 }) {
+                            store.removeMedia(homeId: homeID, relative: relative)
+                        }
+                    }
                 }
             )
         }
@@ -802,8 +807,12 @@ struct HomeViewer: View {
     }
 
     private func deletePin(_ id: UUID) {
+        guard let pin = home?.pins.first(where: { $0.id == id }) else { return }
         mutate { $0.deletePin(id: id) }
         if selectedPinID == id { selectedPinID = nil }
+        undo.offer(message: "\(pin.name) deleted") {
+            mutate { $0.upsertPin(pin) }
+        }
     }
 
     private func commitPlan(roomID: UUID, plan: FloorPlan) {
@@ -976,7 +985,7 @@ struct HomeViewer: View {
 
     private func mutate(_ body: (inout Home) -> Void) {
         do {
-            try store.update(homeId: homeID, body)
+            try store.updateOptimistically(homeId: homeID, body)
         } catch {
             errorMessage = error.localizedDescription
         }

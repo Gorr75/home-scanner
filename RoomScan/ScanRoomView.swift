@@ -107,7 +107,7 @@ struct ScanRoomView: View {
                 }
                 if !session.notes.isEmpty && !session.phaseIsProcessing {
                     Text("\(session.notes.count) note\(session.notes.count == 1 ? "" : "s") will be placed when you save.")
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.white)
                         .padding(.bottom, 6)
                 }
@@ -140,7 +140,7 @@ struct ScanRoomView: View {
                 .padding(.horizontal, 20)
             } else if session.phase == .scanning {
                 Text(session.mode == .wholeFloor ? "\(session.instruction) Room \(session.finishedSectionCount + 1)." : session.instruction)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
@@ -350,7 +350,7 @@ struct ScanRoomView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxHeight: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous))
             }
             TextField("What is here?", text: Binding(
                 get: { session.draftNote?.text ?? "" },
@@ -367,7 +367,7 @@ struct ScanRoomView: View {
             }
         }
         .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.nestedOuterRadius, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
     }
@@ -453,6 +453,7 @@ struct ScanRoomView: View {
                 List {
                     Section {
                         Text("\(counts.added) added · \(counts.removed) removed · \(counts.moved) moved")
+                            .monospacedDigit()
                     }
                     ForEach(pending.diff.filter { change in
                         if case .unchanged = change.kind { return false }

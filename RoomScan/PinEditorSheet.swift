@@ -6,7 +6,6 @@ struct PinEditorSheet: View {
     @Environment(HomeAssistantSettings.self) private var assistant
     @State private var draft: DevicePin
     @State private var entityField: String
-    @State private var confirmingDelete = false
     @State private var suggestions: [HAEntityRecord] = []
     @State private var showSettings = false
 
@@ -87,7 +86,10 @@ struct PinEditorSheet: View {
                 }
                 if let snapshot {
                     Section(assistant.isConfigured ? "Home Assistant" : "Sample state") {
-                        LabeledContent("State", value: snapshot.displayState)
+                        LabeledContent("State") {
+                            Text(snapshot.displayState)
+                                .monospacedDigit()
+                        }
                         if snapshot.domain == "light", let red = snapshot.red, let green = snapshot.green, let blue = snapshot.blue {
                             HStack {
                                 Text("Colour")
@@ -113,6 +115,7 @@ struct PinEditorSheet: View {
                     coordinate("Z", value: $draft.position.z)
                     VStack(alignment: .leading) {
                         Text("Height \(draft.position.y, format: .number.precision(.fractionLength(2))) m")
+                            .monospacedDigit()
                         Slider(value: $draft.position.y, in: 0...3, step: 0.05)
                     }
                     Button("Use a typical \(draft.kind.label.lowercased()) height") {
@@ -120,9 +123,14 @@ struct PinEditorSheet: View {
                     }
                 }
                 Section {
-                    Button("Delete device", role: .destructive) {
-                        confirmingDelete = true
+                    HoldToDeleteButton(title: "Hold to delete device") {
+                        onDelete()
+                        dismiss()
                     }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                } footer: {
+                    Text("Hold until the fill completes. Release early to cancel.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -143,12 +151,6 @@ struct PinEditorSheet: View {
                         dismiss()
                     }
                     .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .confirmationDialog("Delete this device?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    onDelete()
-                    dismiss()
                 }
             }
             .sheet(isPresented: $showSettings) {

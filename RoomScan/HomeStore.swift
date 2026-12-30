@@ -20,6 +20,11 @@ final class HomeStore {
     }
     private(set) var recovery: ScanRecoveryOffer?
     private(set) var outdoorRecovery: OutdoorRecoveryOffer?
+    /// Set when an optimistic save fails and the in-memory home is rolled back.
+    var persistError: String?
+    private var persistTail: Task<Void, Never>?
+    private var hiddenHomeIDs: Set<UUID> = []
+    private var hiddenRooms: [UUID: Set<UUID>] = [:]
 
     init(repository: HomeRepository, checkpoints: ScanCheckpointStore? = nil, outdoorCheckpoints: OutdoorCheckpointStore? = nil) {
         self.repository = repository
@@ -83,6 +88,10 @@ final class HomeStore {
         homes.first { $0.id == id }
     }
 
+    func clearPersistError() {
+        persistError = nil
+    }
+
     @discardableResult
     func createHome(named name: String) throws -> Home {
         let home = try repository.createHome(named: name)
@@ -105,15 +114,89 @@ final class HomeStore {
         try save(home)
     }
 
+    /// Shows the edit immediately, then writes `home.json` in the background.
+    /// A failed write restores the last saved home and sets `persistError`.
+    func updateOptimistically(homeId: UUID, _ body: (inout Home) -> Void) throws {
+        guard var home = repository.homes.first(where: { $0.id == homeId }) ?? home(id: homeId) else {
+            throw HomeRepositoryError.missingHome(homeId)
+        }
+        if let visible = self.home(id: homeId) {
+            home = visible
+        }
+        body(&home)
+        replaceVisibleHome(home)
+        let snapshot = home
+        persistTail = Task { @MainActor [persistTail] in
+            await persistTail?.value
+            do {
+                let stored = try self.repository.save(snapshot)
+                if self.home(id: snapshot.id) == snapshot {
+                    self.refresh()
+                } else if let index = self.homes.firstIndex(where: { $0.id == stored.id }) {
+                    self.homes[index].updatedAt = stored.updatedAt
+                }
+            } catch {
+                self.persistError = OptimisticHomeEdit.failureMessage(error)
+                self.refresh()
+            }
+        }
+    }
+
     func deleteHome(id: UUID) throws {
         try repository.deleteHome(id: id)
+        hiddenHomeIDs.remove(id)
+        hiddenRooms[id] = nil
         checkpoints.discardAll(homeId: id)
         refresh()
         refreshRecovery()
     }
 
+    func hideHome(id: UUID) {
+        hiddenHomeIDs.insert(id)
+        homes.removeAll { $0.id == id }
+    }
+
+    func unhideHome(id: UUID) {
+        hiddenHomeIDs.remove(id)
+        refresh()
+    }
+
     func deleteRoom(homeId: UUID, roomId: UUID) throws {
         try repository.deleteRoom(homeId: homeId, roomId: roomId)
+        hiddenRooms[homeId]?.remove(roomId)
+        refresh()
+    }
+
+    /// Hides the room until undo expires. Scan files stay until `deleteRoom`.
+    func hideRoom(homeId: UUID, roomId: UUID) throws {
+        guard home(id: homeId) != nil || repository.homes.contains(where: { $0.id == homeId }) else {
+            throw HomeRepositoryError.missingHome(homeId)
+        }
+        var hidden = hiddenRooms[homeId] ?? []
+        hidden.insert(roomId)
+        hiddenRooms[homeId] = hidden
+        if let index = homes.firstIndex(where: { $0.id == homeId }) {
+            homes[index].deleteRoom(id: roomId)
+            if homes[index].structure?.roomIds.contains(roomId) == true {
+                homes[index].structure = nil
+            }
+        }
+    }
+
+    func restoreHiddenRoom(homeId: UUID, room: Room, pins: [DevicePin], structure: StructureLink?, worldMap: ScanWorldMap?) throws {
+        guard var stored = repository.homes.first(where: { $0.id == homeId }) else {
+            throw HomeRepositoryError.missingHome(homeId)
+        }
+        if stored.room(id: room.id) == nil {
+            stored.rooms.append(room)
+        }
+        for pin in pins where !stored.pins.contains(where: { $0.id == pin.id }) {
+            stored.pins.append(pin)
+        }
+        stored.structure = structure
+        stored.worldMap = worldMap
+        _ = try repository.save(stored)
+        hiddenRooms[homeId]?.remove(room.id)
         refresh()
     }
 
@@ -544,8 +627,27 @@ final class HomeStore {
         existingFile(homeId: home.id, relative: room.assets.usdz)
     }
 
+    private func replaceVisibleHome(_ home: Home) {
+        if let index = homes.firstIndex(where: { $0.id == home.id }) {
+            homes[index] = home
+        } else {
+            homes.append(home)
+        }
+    }
+
     private func refresh() {
-        homes = repository.homes
+        homes = repository.homes.compactMap { home in
+            guard !hiddenHomeIDs.contains(home.id) else { return nil }
+            guard let hidden = hiddenRooms[home.id], !hidden.isEmpty else { return home }
+            var visible = home
+            for roomId in hidden {
+                visible.deleteRoom(id: roomId)
+                if visible.structure?.roomIds.contains(roomId) == true {
+                    visible.structure = nil
+                }
+            }
+            return visible
+        }
         warnings = repository.warnings + checkpoints.warnings
     }
 }

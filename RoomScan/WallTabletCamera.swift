@@ -65,7 +65,7 @@ struct WallTabletCameraThumb: View {
     var body: some View {
         Button(action: onEnlarge) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous)
                     .fill(Color.black.opacity(0.35))
                 if let image {
                     Image(uiImage: image)
@@ -77,9 +77,9 @@ struct WallTabletCameraThumb: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 120)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.nestedInnerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.12), lineWidth: 1)
             )
         }

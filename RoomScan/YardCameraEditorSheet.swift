@@ -39,6 +39,7 @@ struct YardCameraEditorSheet: View {
                     }
                     VStack(alignment: .leading) {
                         Text("Field of view \(Int(draft.fieldOfView.rounded()))°")
+                            .monospacedDigit()
                         Slider(
                             value: $draft.fieldOfView,
                             in: YardCameraCone.minFieldOfView...YardCameraCone.maxFieldOfView,
@@ -47,6 +48,7 @@ struct YardCameraEditorSheet: View {
                     }
                     VStack(alignment: .leading) {
                         Text("Range \(String(format: "%.1f", draft.range)) m")
+                            .monospacedDigit()
                         Slider(
                             value: $draft.range,
                             in: YardCameraCone.minRange...YardCameraCone.maxRange,

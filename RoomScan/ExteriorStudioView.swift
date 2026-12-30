@@ -161,6 +161,7 @@ struct ExteriorStudioView: View {
             Button("Set a top-down aerial photo") { importingUnderlay = true }
             if let underlay = exterior?.underlay {
                 Text(String(format: "Underlay %.1f m × %.1f m", underlay.widthMeters, underlay.heightMeters))
+                    .monospacedDigit()
                 HStack {
                     Button("Rotate") { rotateUnderlay() }
                     Button("Larger") { scaleUnderlay(1.1) }

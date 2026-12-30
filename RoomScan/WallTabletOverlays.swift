@@ -130,7 +130,7 @@ struct WallTabletLightsOverlay: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Theme.chalk)
                                     Text(item.stateText)
-                                        .font(.caption)
+                                        .font(.caption.monospacedDigit())
                                         .foregroundStyle(Theme.mist)
                                 }
                                 Spacer()
@@ -175,7 +175,7 @@ struct WallTabletClimateOverlay: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Theme.chalk)
                                     Text(item.stateText)
-                                        .font(.caption)
+                                        .font(.caption.monospacedDigit())
                                         .foregroundStyle(Theme.mist)
                                 }
                                 Spacer()

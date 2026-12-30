@@ -5,6 +5,7 @@ struct HomeScannerApp: App {
     @State private var store = HomeStore()
     @State private var pinBoard = PinBoard()
     @State private var assistant = HomeAssistantSettings()
+    @State private var undo = UndoCenter()
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,7 @@ struct HomeScannerApp: App {
                 .environment(store)
                 .environment(pinBoard)
                 .environment(assistant)
+                .environment(undo)
                 .task(id: assistant.generation) {
                     pinBoard.use(
                         provider: assistant.makeProvider(),
