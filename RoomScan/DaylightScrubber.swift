@@ -72,7 +72,7 @@ struct DaylightScrubber: View {
                         .font(.caption.weight(.semibold))
                 }
             }
-            .font(.caption)
+            .font(.caption.monospacedDigit())
             .foregroundStyle(Theme.mist)
             Slider(
                 value: Binding(

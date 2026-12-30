@@ -1,4 +1,5 @@
 import SwiftUI
+import RoomScanCore
 
 enum Theme {
     // Lists, settings, and the rest of the paper chrome.
@@ -39,6 +40,21 @@ enum Theme {
     static func roomTint(_ index: Int, onCharcoal: Bool = false) -> Color {
         let colors = onCharcoal ? roomTintsOnCharcoal : roomTints
         return colors[abs(index) % colors.count]
+    }
+
+    /// Nested cards keep a continuous corner: outer = inner + padding.
+    static let nestedPadding: CGFloat = 16
+    static let nestedInnerRadius: CGFloat = 12
+    static var nestedOuterRadius: CGFloat {
+        CGFloat(ConcentricCorner.outer(inner: Double(nestedInnerRadius), padding: Double(nestedPadding)))
+    }
+
+    static func innerRadius(outer: CGFloat, padding: CGFloat) -> CGFloat {
+        CGFloat(ConcentricCorner.inner(outer: Double(outer), padding: Double(padding)))
+    }
+
+    static func outerRadius(inner: CGFloat, padding: CGFloat) -> CGFloat {
+        CGFloat(ConcentricCorner.outer(inner: Double(inner), padding: Double(padding)))
     }
 }
 

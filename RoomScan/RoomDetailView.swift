@@ -5,6 +5,8 @@ struct RoomDetailView: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
+    @Environment(UndoCenter.self) private var undo
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let homeID: UUID
     let roomID: UUID
@@ -19,6 +21,7 @@ struct RoomDetailView: View {
     @State private var renaming = false
     @State private var renameDraft = ""
     @State private var confirmingDelete = false
+    @State private var pendingPinDelete: DevicePin?
     @State private var errorMessage: String?
     @State private var sending = false
     @State private var showSettings = false
@@ -157,10 +160,40 @@ struct RoomDetailView: View {
             Button("Save") { rename() }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Delete this room?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { deleteRoom() }
-            Button("Cancel", role: .cancel) {}
+        .overlay {
+            if confirmingDelete {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .onTapGesture { confirmingDelete = false }
+                    HoldToDeletePanel(
+                        title: "Delete this room?",
+                        detail: "Hold to delete. Devices in this room go with it.",
+                        actionTitle: "Hold to delete room",
+                        onCancel: { confirmingDelete = false },
+                        onDelete: { deleteRoom() }
+                    )
+                    .padding(.bottom, 24)
+                }
+            } else if let pendingPinDelete {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .onTapGesture { self.pendingPinDelete = nil }
+                    HoldToDeletePanel(
+                        title: "Delete \(pendingPinDelete.name)?",
+                        detail: "Hold to delete this device pin.",
+                        actionTitle: "Hold to delete device",
+                        onCancel: { self.pendingPinDelete = nil },
+                        onDelete: {
+                            deletePin(pendingPinDelete.id)
+                            self.pendingPinDelete = nil
+                        }
+                    )
+                    .padding(.bottom, 24)
+                }
+            }
         }
+        .animation(PolishMotion.animation(reduceMotion: reduceMotion), value: confirmingDelete)
+        .animation(PolishMotion.animation(reduceMotion: reduceMotion), value: pendingPinDelete?.id)
         .alert("Couldn't update the room", isPresented: errorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -235,10 +268,14 @@ struct RoomDetailView: View {
                     mutate { $0.upsertInventory(item, in: route.roomID) }
                 },
                 onDelete: { item in
-                    for relative in item.photos + [item.receipt].compactMap({ $0 }) {
-                        store.removeMedia(homeId: homeID, relative: relative)
-                    }
                     mutate { $0.deleteInventory(id: item.id, in: route.roomID) }
+                    undo.offer(message: "\(item.name.isEmpty ? "Item" : item.name) deleted") {
+                        mutate { $0.upsertInventory(item, in: route.roomID) }
+                    } commit: {
+                        for relative in item.photos + [item.receipt].compactMap({ $0 }) {
+                            store.removeMedia(homeId: homeID, relative: relative)
+                        }
+                    }
                 }
             )
         }
@@ -563,8 +600,9 @@ struct RoomDetailView: View {
                 }
             }
             .onDelete { offsets in
-                let ids = offsets.map { pins[$0].id }
-                ids.forEach(deletePin)
+                if let id = offsets.map({ pins[$0].id }).first {
+                    pendingPinDelete = pins.first { $0.id == id }
+                }
             }
             Button("Place devices from Home Assistant") { proposeAutoPlace() }
             Text(pinBoard.banner)
@@ -800,7 +838,12 @@ struct RoomDetailView: View {
     }
 
     private func deletePin(_ id: UUID) {
+        guard let pin = pins.first(where: { $0.id == id }) else { return }
         mutate { $0.deletePin(id: id) }
+        if selectedPinID == id { selectedPinID = nil }
+        undo.offer(message: "\(pin.name) deleted") {
+            mutate { $0.upsertPin(pin) }
+        }
     }
 
     private func rename() {
@@ -827,8 +870,28 @@ struct RoomDetailView: View {
     }
 
     private func deleteRoom() {
+        guard let home, let room else { return }
+        let pins = home.pins(in: room.id)
+        let structure = home.structure
+        let worldMap = home.worldMap
         do {
-            try store.deleteRoom(homeId: homeID, roomId: roomID)
+            try store.hideRoom(homeId: homeID, roomId: roomID)
+            confirmingDelete = false
+            undo.offer(message: "\(room.name) deleted") {
+                do {
+                    try store.restoreHiddenRoom(
+                        homeId: homeID,
+                        room: room,
+                        pins: pins,
+                        structure: structure,
+                        worldMap: worldMap
+                    )
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            } commit: {
+                try? store.deleteRoom(homeId: homeID, roomId: roomID)
+            }
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -896,7 +959,7 @@ struct RoomDetailView: View {
                         }
                     }
                     Text("\(counts.added) added · \(counts.removed) removed · \(counts.moved) moved. Green is new, amber moved, dashed red removed.")
-                        .font(.footnote)
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(Theme.secondary)
                     ForEach(diff.filter { change in
                         if case .unchanged = change.kind { return false }
@@ -1095,7 +1158,7 @@ struct RoomDetailView: View {
 
     private func mutate(_ body: (inout Home) -> Void) {
         do {
-            try store.update(homeId: homeID, body)
+            try store.updateOptimistically(homeId: homeID, body)
         } catch {
             errorMessage = error.localizedDescription
         }

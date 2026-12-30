@@ -21,7 +21,7 @@ struct PinSelectionBar: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(onCharcoal ? Theme.chalk : Theme.ink)
                     Text(snapshot?.displayState ?? pin.entityId ?? "Not linked")
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(onCharcoal ? Theme.mist : Theme.secondary)
                 }
                 Spacer()

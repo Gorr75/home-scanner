@@ -16,7 +16,7 @@ struct WallTabletHUD: View {
             }
             if let weatherText {
                 Text(weatherText)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Theme.mist)
             }
             if let eventText {

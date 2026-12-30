@@ -260,7 +260,7 @@ struct WallTabletView: View {
                         selectRoom(pill.roomId)
                     } label: {
                         Text(pill.text)
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(Theme.chalk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)

@@ -13,6 +13,8 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HomeStore.self) private var store
+    @Environment(UndoCenter.self) private var undo
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: UUID?
     @State private var path: [AppRoute] = []
     @State private var resumeLaunch: ScanLaunch?
@@ -43,6 +45,18 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
+        .overlay(alignment: .bottom) {
+            UndoToastBanner()
+        }
+        .animation(PolishMotion.animation(reduceMotion: reduceMotion), value: undo.message)
+        .alert("Couldn't save that change", isPresented: Binding(
+            get: { store.persistError != nil },
+            set: { if !$0 { store.clearPersistError() } }
+        )) {
+            Button("OK", role: .cancel) { store.clearPersistError() }
+        } message: {
+            Text(store.persistError ?? "")
+        }
         .onAppear { store.refreshRecovery() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.refreshRecovery() }

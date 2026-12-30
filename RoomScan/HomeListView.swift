@@ -3,6 +3,8 @@ import RoomScanCore
 
 struct HomeListView: View {
     @Environment(HomeStore.self) private var store
+    @Environment(UndoCenter.self) private var undo
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var showsLinks: Bool
     @Binding var selection: UUID?
     var onOpen: (UUID) -> Void
@@ -98,21 +100,23 @@ struct HomeListView: View {
         } message: {
             Text("A home is one floor. Scan its rooms, then combine them.")
         }
-        .confirmationDialog(
-            "Delete \(pendingDelete?.name ?? "this home")?",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let pendingDelete {
-                    delete(pendingDelete)
+        .overlay {
+            if let pendingDelete {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .onTapGesture { self.pendingDelete = nil }
+                    HoldToDeletePanel(
+                        title: "Delete \(pendingDelete.name)?",
+                        detail: "Hold to delete this home and its scans.",
+                        actionTitle: "Hold to delete home",
+                        onCancel: { self.pendingDelete = nil },
+                        onDelete: { delete(pendingDelete) }
+                    )
+                    .padding(.bottom, 24)
                 }
             }
-            Button("Cancel", role: .cancel) {}
         }
+        .animation(PolishMotion.animation(reduceMotion: reduceMotion), value: pendingDelete?.id)
         .alert("Something went wrong", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
@@ -162,13 +166,19 @@ struct HomeListView: View {
     }
 
     private func delete(_ home: Home) {
-        do {
-            try store.deleteHome(id: home.id)
-            if selection == home.id {
-                selection = nil
+        store.hideHome(id: home.id)
+        if selection == home.id {
+            selection = nil
+        }
+        undo.offer(message: "\(home.name) deleted") {
+            store.unhideHome(id: home.id)
+        } commit: {
+            do {
+                try store.deleteHome(id: home.id)
+            } catch {
+                store.unhideHome(id: home.id)
+                errorMessage = error.localizedDescription
             }
-        } catch {
-            errorMessage = error.localizedDescription
         }
         pendingDelete = nil
     }
@@ -199,7 +209,7 @@ private struct HomeRow: View {
                     .font(.system(.headline, design: .serif))
                     .foregroundStyle(Theme.ink)
                 Text(meta)
-                    .font(.subheadline)
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Theme.secondary)
                 Text(home.updatedAt.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)

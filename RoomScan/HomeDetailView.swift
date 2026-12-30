@@ -5,6 +5,8 @@ struct HomeDetailView: View {
     @Environment(HomeStore.self) private var store
     @Environment(PinBoard.self) private var pinBoard
     @Environment(HomeAssistantSettings.self) private var assistant
+    @Environment(UndoCenter.self) private var undo
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let homeID: UUID
 
@@ -227,18 +229,23 @@ struct HomeDetailView: View {
             Button("Save") { rename() }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog(
-            "Delete \(pendingRoom?.name ?? "this room")?",
-            isPresented: Binding(get: { pendingRoom != nil }, set: { if !$0 { pendingRoom = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete room", role: .destructive) {
-                if let pendingRoom { deleteRoom(pendingRoom) }
+        .overlay {
+            if let pendingRoom {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .onTapGesture { self.pendingRoom = nil }
+                    HoldToDeletePanel(
+                        title: "Delete \(pendingRoom.name)?",
+                        detail: "Hold to delete. Devices in this room go with it. A combined model is cleared so it doesn't keep the old room.",
+                        actionTitle: "Hold to delete room",
+                        onCancel: { self.pendingRoom = nil },
+                        onDelete: { deleteRoom(pendingRoom) }
+                    )
+                    .padding(.bottom, 24)
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Devices placed in this room are deleted too. A combined model is cleared so it doesn't keep the old room.")
         }
+        .animation(PolishMotion.animation(reduceMotion: reduceMotion), value: pendingRoom?.id)
         .alert("Couldn't update the home", isPresented: errorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -413,6 +420,7 @@ struct HomeDetailView: View {
             if let snapshot = pinBoard.snapshot(for: pin) {
                 Text(snapshot.displayState)
                     .font(.subheadline.monospacedDigit())
+                    .monospacedDigit()
                     .foregroundStyle(Theme.ink)
             }
         }
@@ -580,8 +588,27 @@ struct HomeDetailView: View {
     }
 
     private func deleteRoom(_ room: Room) {
+        guard let home else { return }
+        let pins = home.pins(in: room.id)
+        let structure = home.structure
+        let worldMap = home.worldMap
         do {
-            try store.deleteRoom(homeId: homeID, roomId: room.id)
+            try store.hideRoom(homeId: homeID, roomId: room.id)
+            undo.offer(message: "\(room.name) deleted") {
+                do {
+                    try store.restoreHiddenRoom(
+                        homeId: homeID,
+                        room: room,
+                        pins: pins,
+                        structure: structure,
+                        worldMap: worldMap
+                    )
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            } commit: {
+                try? store.deleteRoom(homeId: homeID, roomId: room.id)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -593,12 +620,16 @@ struct HomeDetailView: View {
     }
 
     private func deletePin(_ id: UUID) {
+        guard let pin = home?.pins.first(where: { $0.id == id }) else { return }
         mutate { $0.deletePin(id: id) }
+        undo.offer(message: "\(pin.name) deleted") {
+            mutate { $0.upsertPin(pin) }
+        }
     }
 
     private func mutate(_ body: (inout Home) -> Void) {
         do {
-            try store.update(homeId: homeID, body)
+            try store.updateOptimistically(homeId: homeID, body)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -711,7 +742,7 @@ private struct HomeRoomRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(room.name)
                 Text(caption)
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(Theme.secondary)
             }
         }

@@ -35,8 +35,10 @@ struct ScanOverlayBar: View {
                         .font(.caption2)
                     HStack {
                         Text("Tolerance \(Int(tolerance.rounded())) mm")
+                            .monospacedDigit()
                         Spacer(minLength: 8)
                         Text("1–60")
+                            .monospacedDigit()
                     }
                     .font(.caption2)
                     Slider(value: $tolerance, in: 1...60, step: 1)

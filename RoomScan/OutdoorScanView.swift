@@ -38,7 +38,7 @@ struct OutdoorScanView: View {
                     .padding()
                 Spacer()
                 Text(session.chunkCount == 1 ? "1 mesh chunk saved" : "\(session.chunkCount) mesh chunks saved")
-                    .font(.footnote)
+                    .font(.footnote.monospacedDigit())
                     .foregroundStyle(.white)
                 HStack {
                     Button("Cancel") {
