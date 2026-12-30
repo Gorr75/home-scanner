@@ -29,6 +29,7 @@ struct SettingsView: View {
     @AppStorage(YardPreference.latitudeSetKey) private var latitudeSet = false
     @AppStorage(YardPreference.snowLingerKey) private var snowLinger = SeasonMath.defaultLinger
     @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
+    @AppStorage(PhotogrammetryPreference.includeInHAGLBKey) private var includePhotogrammetryInHA = false
     @State private var latitudeReader = YardLatitudeReader()
 
     var body: some View {
@@ -177,6 +178,13 @@ struct SettingsView: View {
                     Text("Yard, seasons, and cameras")
                 } footer: {
                     Text("The outdoor lawn and plants follow the season from the date and this latitude. South of the equator the seasons reverse. Snow covers the ground and roof when the weather entity reports snow and the temperature is below about 1°C, then stays for the linger time. Sample detections place a person, a vehicle, and an animal in each camera cone so you can preview the markers with no Home Assistant connection. Place cameras from the 3D model or the floor plan.")
+                }
+                Section {
+                    Toggle("Use photogrammetry in the Home Assistant GLB", isOn: $includePhotogrammetryInHA)
+                } header: {
+                    Text("Photogrammetry")
+                } footer: {
+                    Text("Off by default. The drone mesh shows the home in detail, so it stays in this app's folder. Share zip, layout JSON, and the Home Assistant upload leave it out. Turn this on only when you want that mesh baked into model.glb. Exporting the mesh itself is a separate action in the photogrammetry studio.")
                 }
                 Section {
                     Text("Turn on Guided Access in iOS Settings, then start it from the wall-tablet screen. Hide the status bar, and set Auto-Lock to Never so the iPad stays on the house. Single App Mode on a supervised iPad does the same job.")

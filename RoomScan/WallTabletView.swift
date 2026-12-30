@@ -197,6 +197,8 @@ struct WallTabletView: View {
                     highlightedRoomIDs: assist.highlight.roomIDs,
                     exteriorHome: home,
                     exteriorMesh: store.exteriorMesh(in: home),
+                    photogrammetryMesh: store.photogrammetryMesh(in: home),
+                    photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
                     yardCameras: home.placedYardCameras,
                     yardMarkers: yardMarkers,
                     seasonLook: look,

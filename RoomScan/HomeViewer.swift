@@ -38,6 +38,8 @@ struct HomeViewer: View {
     @AppStorage(YardPreference.demoDetectionsKey) private var demoDetections = false
     @AppStorage(KioskPhase2Preference.weatherEntityKey) private var weatherEntity = ""
     @State private var showExterior = true
+    @AppStorage(PhotogrammetryPreference.layerVisibleKey) private var showPhotogrammetry = true
+    @AppStorage(PhotogrammetryPreference.opacityKey) private var photogrammetryOpacity = 1.0
     @State private var placingYardCamera = false
     @State private var selectedYardCameraID: UUID?
     @State private var yardEditor: YardCameraPin?
@@ -152,6 +154,11 @@ struct HomeViewer: View {
                         if home.exterior != nil {
                             Button(showExterior ? "Hide exterior" : "Show exterior") {
                                 showExterior.toggle()
+                            }
+                        }
+                        if store.photogrammetrySite(in: home) != nil {
+                            Button(showPhotogrammetry ? "Hide photogrammetry" : "Show photogrammetry") {
+                                showPhotogrammetry.toggle()
                             }
                         }
                         if !home.rooms.isEmpty {
@@ -443,6 +450,10 @@ struct HomeViewer: View {
                     exteriorHome: home,
                     exteriorMesh: store.exteriorMesh(in: home),
                     showExterior: showExterior,
+                    photogrammetryMesh: store.photogrammetryMesh(in: home),
+                    photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
+                    showPhotogrammetry: showPhotogrammetry,
+                    photogrammetryOpacity: photogrammetryOpacity,
                     yardCameras: home.placedYardCameras,
                     yardMarkers: yardMarkers,
                     selectedYardCameraID: selectedYardCameraID,
@@ -460,6 +471,19 @@ struct HomeViewer: View {
                         openYardMarker(marker, in: home)
                     }
                 )
+                .overlay(alignment: .bottomTrailing) {
+                    if store.photogrammetrySite(in: home) != nil, showPhotogrammetry {
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text("Photogrammetry")
+                                .font(.caption2)
+                            Slider(value: $photogrammetryOpacity, in: 0.05...1)
+                                .frame(width: 140)
+                        }
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(16)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
                     AssistControl(
                         session: assist,

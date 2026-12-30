@@ -35,6 +35,8 @@ struct WalkModeSceneView: UIViewRepresentable {
     var onPose: (WalkPose) -> Void
     var exteriorHome: Home? = nil
     var exteriorMesh: SiteMesh? = nil
+    var photogrammetryMesh: PhotogrammetryMesh? = nil
+    var photogrammetryTransform: SimilarityYaw = .identity
     var yardCameras: [YardCameraPin] = []
     var yardMarkers: [YardDetectionMarker] = []
     var seasonLook: YardSeasonLook = SeasonMath.look(season: .summer, snowCover: 0, paused: false)
@@ -72,7 +74,7 @@ struct WalkModeSceneView: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.sceneView = view
         view.delegate = context.coordinator
-        let signature = Self.structureSignature(layers) + ExteriorScene.signature(home: exteriorHome, visible: exteriorHome?.exterior != nil)
+        let signature = Self.structureSignature(layers) + ExteriorScene.signature(home: exteriorHome, visible: exteriorHome?.exterior != nil) + PhotogrammetryScene.signature(site: nil, visible: photogrammetryMesh != nil, opacity: PhotogrammetryPreference.opacity())
         if context.coordinator.signature != signature || view.scene == nil {
             let scene = SCNScene()
             scene.background.contents = view.backgroundColor
@@ -81,6 +83,13 @@ struct WalkModeSceneView: UIViewRepresentable {
             addProceduralGeometry(to: model)
             if let home = exteriorHome {
                 ExteriorScene.add(to: model, home: home, mesh: exteriorMesh, store: walkStore, visible: true)
+                PhotogrammetryScene.add(
+                    to: model,
+                    mesh: photogrammetryMesh,
+                    transform: photogrammetryTransform,
+                    visible: PhotogrammetryPreference.layerVisible(),
+                    opacity: PhotogrammetryPreference.opacity()
+                )
             }
             YardScene.apply(
                 to: model,

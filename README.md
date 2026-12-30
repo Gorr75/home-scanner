@@ -2,7 +2,7 @@
 
 Home Scanner measures a home with the iPhone LiDAR scanner and keeps the result on the device. You scan one room at a time, name it, and combine several rooms into a single floor. Each scan is stored as Apple's captured-room JSON plus a USDZ model. You can orbit the model, look at a top-down plan, drop device pins on it, and share the USDZ or a JSON layout.
 
-There is no account. Scans stay on the iPhone until you send a floor plan to Home Assistant. Connect a base URL and a long-lived token in Settings (the token is stored in the Keychain). The JSON contract, the upload API, and install steps are in [docs/home-assistant.md](docs/home-assistant.md). What comes next is [ROADMAP.md](ROADMAP.md). Outdoor scanning walks the facade and yard with the LiDAR scene mesh, then aligns that exterior to the indoor rooms. Photos, a drone underlay, and a blueprint fallback are in the same exterior studio. The design note is in [docs/roadmap.md](docs/roadmap.md).
+There is no account. Scans stay on the iPhone until you send a floor plan to Home Assistant. Connect a base URL and a long-lived token in Settings (the token is stored in the Keychain). The JSON contract, the upload API, and install steps are in [docs/home-assistant.md](docs/home-assistant.md). What comes next is [ROADMAP.md](ROADMAP.md). Outdoor scanning walks the facade and yard with the LiDAR scene mesh, then aligns that exterior to the indoor rooms. Photos, a drone underlay, and a blueprint fallback are in the same exterior studio. A processed drone mesh can be imported from Files and aligned to that exterior. The mesh stays on the phone. Flight and WebODM notes are in [docs/photogrammetry.md](docs/photogrammetry.md). The outdoor design note is in [docs/roadmap.md](docs/roadmap.md).
 
 Bundle id: `se.jansson.homescan`.
 
@@ -77,6 +77,8 @@ Documents/Homes/<home-uuid>/
   rooms/<room-uuid>.usdz
   structure.captured.json
   structure.usdz
+  photogrammetry.json          (local only, omitted from share and upload)
+  photogrammetry/
 ```
 
 `home.json` is the interchange file. Apple's captured-room files are sidecars so a Home Assistant card does not have to parse RoomPlan's schema.

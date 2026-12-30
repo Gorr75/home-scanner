@@ -60,6 +60,7 @@ Done. The outdoor site plan, including the earlier floor-plan and photos import 
 - Alignment of that exterior to the indoor rooms, first automatically and then with plan handles.
 - Photo and drone textures on facade and roof faces, plus a scaled aerial ground underlay.
 - Blueprint PDF or image fallback with two-point scale, outline, wall height, and roof pitch.
+- Drone photogrammetry import of a WebODM, RealityScan, or similar mesh (GLB/GLTF, OBJ zip, PLY), optional orthophoto GeoTIFF, GPS/ICP/three-point alignment, and a yard layer with opacity. The mesh stays on the phone. See [docs/photogrammetry.md](docs/photogrammetry.md).
 - Exterior in the 3D view, dollhouse, wall-tablet whole-house view, and first-person walk, including outdoor pins.
 - Yard cameras on the plan and the 3D view. A camera pin stores position, heading, field of view, and range, set with handles. The view cone draws faintly while editing. The pin links a `camera.*` entity and its person, vehicle, animal, motion, and event entities, suggested from the shared device or name prefix.
 - Live detection markers. When a linked person, vehicle, or animal detection turns on, one stylised marker appears inside that camera's cone, drifts gently, and fades after the detection clears. A tap opens the live camera thumbnail. The markers show in the home 3D view, wall-tablet mode, and walk mode. A Settings demo plays sample detections. With the demo off and no detection on, nothing appears.
@@ -156,7 +157,8 @@ In this order:
 
 These need another navigation model, a heavier renderer, or another device.
 
-- **Gaussian splat capture from video.** A photo-real upgrade, built from a video of the room.
+- **Gaussian splat capture from video.** A photo-real upgrade, built from a video of the room. Imported Postshot or similar splat PLY files currently draw as a coloured point cloud.
+- **Full Gaussian splat rendering.** The photogrammetry import reads splat PLY positions and colours. It does not yet shade anisotropic splats.
 - **360° panoramas.** A full-circle photo of a room. This overlaps the first-person walkthrough.
 - **Tap-the-walls scan.** A fallback for a dim or cluttered room where RoomPlan struggles. Tap the walls to draw the plan.
 - **Bluetooth laser measure.** Optional Bosch and Leica support for exact wall lengths.

@@ -619,6 +619,89 @@ final class HomeStore {
         return files
     }
 
+    func photogrammetrySite(in home: Home) -> PhotogrammetrySite? {
+        guard let data = repository.readMedia(homeId: home.id, relative: PhotogrammetrySite.sidecarName) else {
+            return nil
+        }
+        return try? PhotogrammetrySite.decode(data)
+    }
+
+    func photogrammetryMesh(in home: Home) -> PhotogrammetryMesh? {
+        guard let site = photogrammetrySite(in: home),
+              let data = repository.readMedia(homeId: home.id, relative: site.displayMesh) else {
+            return nil
+        }
+        return try? PhotogrammetryMesh.decodeDisplay(data)
+    }
+
+    func importPhotogrammetry(homeId: UUID, request: PhotogrammetryImportRequest) throws -> PhotogrammetrySite {
+        let loaded = try PhotogrammetryImport.load(request)
+        let display = loaded.mesh.display()
+        try repository.writeMedia(homeId: homeId, relative: "photogrammetry/display.json", data: try display.encodeDisplay())
+        for file in loaded.originalFiles {
+            let leaf = (file.path as NSString).lastPathComponent
+            guard RelativePath.isSafe("photogrammetry/original/\(leaf)") else { continue }
+            try repository.writeMedia(homeId: homeId, relative: "photogrammetry/original/\(leaf)", data: file.data)
+        }
+        if let ortho = loaded.orthophoto {
+            try repository.writeMedia(homeId: homeId, relative: "photogrammetry/orthophoto.tif", data: ortho.image)
+        }
+        guard let home = home(id: homeId) else { throw HomeRepositoryError.missingHome(homeId) }
+        let origin = homeOrigin(home)
+        let alignedMesh = loaded.mesh
+        let exterior = exteriorMesh(in: home).map { mesh in
+            home.exterior.map { mesh.transformed(by: $0.rigid) } ?? mesh
+        }
+        let guess = PhotogrammetryAlign.auto(
+            mesh: alignedMesh,
+            exterior: exterior,
+            indoorFootprint: ExteriorAlign.indoorFootprint(for: home),
+            georeference: loaded.georeference,
+            homeOrigin: origin
+        )
+        var site = PhotogrammetrySite(
+            sourceName: loaded.mesh.sourceName,
+            format: loaded.mesh.format,
+            transform: SimilarityYawRecord(guess.transform),
+            method: guess.method,
+            errorMeters: guess.errorMeters,
+            georeference: loaded.georeference,
+            orthophoto: loaded.orthophoto == nil ? nil : "photogrammetry/orthophoto.tif",
+            vertexCount: loaded.mesh.vertexCount,
+            triangleCount: loaded.mesh.triangleCount,
+            splatCloudOnly: loaded.mesh.splatCloudOnly,
+            summary: [loaded.georeference?.summary, guess.summary].compactMap { $0 }.joined(separator: " ")
+        )
+        if loaded.mesh.splatCloudOnly {
+            site.summary += " Gaussian splat files are drawn as a coloured point cloud. Full splat rendering is not in this version."
+        }
+        try repository.writeMedia(homeId: homeId, relative: PhotogrammetrySite.sidecarName, data: try site.encode())
+        try update(homeId: homeId) { _ in }
+        return site
+    }
+
+    func savePhotogrammetry(_ site: PhotogrammetrySite, homeId: UUID) throws {
+        try repository.writeMedia(homeId: homeId, relative: PhotogrammetrySite.sidecarName, data: try site.encode())
+        try update(homeId: homeId) { _ in }
+    }
+
+    func removePhotogrammetry(homeId: UUID) {
+        repository.removeMedia(homeId: homeId, relative: PhotogrammetrySite.sidecarName)
+        repository.removeMedia(homeId: homeId, relative: "photogrammetry/display.json")
+        repository.removeMedia(homeId: homeId, relative: "photogrammetry/orthophoto.tif")
+        try? update(homeId: homeId) { _ in }
+    }
+
+    func homeOrigin(_ home: Home) -> Georeference? {
+        let samples = (home.exterior?.textures ?? []).compactMap(\.metadata).filter { record in
+            record.latitude != nil && record.longitude != nil
+        }
+        guard !samples.isEmpty else { return nil }
+        let latitude = samples.compactMap(\.latitude).reduce(0, +) / Double(samples.count)
+        let longitude = samples.compactMap(\.longitude).reduce(0, +) / Double(samples.count)
+        return Georeference(latitude: latitude, longitude: longitude, headingDegrees: 0)
+    }
+
     func structureModelURL(in home: Home) -> URL? {
         existingFile(homeId: home.id, relative: home.structure?.usdz)
     }

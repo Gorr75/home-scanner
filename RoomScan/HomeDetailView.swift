@@ -28,6 +28,7 @@ struct HomeDetailView: View {
     @State private var showWallTablet = false
     @State private var showWalk = false
     @State private var showExteriorStudio = false
+    @State private var showPhotogrammetryStudio = false
     @State private var outdoorScan: OutdoorScanLaunch?
 
     private var home: Home? { store.home(id: homeID) }
@@ -86,6 +87,12 @@ struct HomeDetailView: View {
                             showExteriorStudio = true
                         } label: {
                             Label("Exterior, photos, and blueprint", systemImage: "house.lodge")
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            showPhotogrammetryStudio = true
+                        } label: {
+                            Label("Drone photogrammetry", systemImage: "airplane")
                         }
                         .buttonStyle(.plain)
                         NavigationLink(value: AppRoute.inventory(home: home.id, room: nil)) {
@@ -199,6 +206,9 @@ struct HomeDetailView: View {
         }
         .sheet(isPresented: $showExteriorStudio) {
             ExteriorStudioView(homeID: homeID)
+        }
+        .sheet(isPresented: $showPhotogrammetryStudio) {
+            PhotogrammetryStudioView(homeID: homeID)
         }
         .fullScreenCover(item: $outdoorScan) { launch in
             OutdoorScanView(launch: launch) { outdoorScan = nil }

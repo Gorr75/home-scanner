@@ -166,7 +166,10 @@ public enum HomeExport {
         plyFiles: [String: Data] = [:],
         exteriorMesh: SiteMesh? = nil,
         exteriorTextures: [AppliedExteriorTexture] = [],
-        underlayJPEG: Data? = nil
+        underlayJPEG: Data? = nil,
+        photogrammetry: PhotogrammetryMesh? = nil,
+        photogrammetryTransform: SimilarityYaw = .identity,
+        includePhotogrammetryInGLB: Bool = false
     ) throws -> [ScanPackage] {
         var packages: [ScanPackage] = []
         packages.append(try homePackage(
@@ -176,7 +179,9 @@ public enum HomeExport {
             media: media,
             exteriorMesh: exteriorMesh,
             exteriorTextures: exteriorTextures,
-            underlayJPEG: underlayJPEG
+            underlayJPEG: underlayJPEG,
+            photogrammetry: includePhotogrammetryInGLB ? photogrammetry : nil,
+            photogrammetryTransform: photogrammetryTransform
         ))
         for room in home.rooms {
             let ids = surfaceIDs(in: room.floorPlan)
@@ -201,7 +206,10 @@ public enum HomeExport {
         plyFiles: [String: Data] = [:],
         exteriorMesh: SiteMesh? = nil,
         exteriorTextures: [AppliedExteriorTexture] = [],
-        underlayJPEG: Data? = nil
+        underlayJPEG: Data? = nil,
+        photogrammetry: PhotogrammetryMesh? = nil,
+        photogrammetryTransform: SimilarityYaw = .identity,
+        includePhotogrammetryInGLB: Bool = false
     ) throws -> Data {
         let entries = try packages(
             for: home,
@@ -211,7 +219,10 @@ public enum HomeExport {
             plyFiles: plyFiles,
             exteriorMesh: exteriorMesh,
             exteriorTextures: exteriorTextures,
-            underlayJPEG: underlayJPEG
+            underlayJPEG: underlayJPEG,
+            photogrammetry: photogrammetry,
+            photogrammetryTransform: photogrammetryTransform,
+            includePhotogrammetryInGLB: includePhotogrammetryInGLB
         ).flatMap(\.zipEntries)
         return StoredZip.archive(files: entries)
     }
@@ -223,7 +234,9 @@ public enum HomeExport {
         media: [String: Data],
         exteriorMesh: SiteMesh?,
         exteriorTextures: [AppliedExteriorTexture],
-        underlayJPEG: Data?
+        underlayJPEG: Data?,
+        photogrammetry: PhotogrammetryMesh?,
+        photogrammetryTransform: SimilarityYaw
     ) throws -> ScanPackage {
         let slug = try requireSlug(home.id.uuidString)
         let frames = FloorPlanLayout.frames(rooms: home.rooms, coordinatesAreUnified: home.coordinatesAreUnified)
@@ -271,7 +284,9 @@ public enum HomeExport {
                 exteriorTransform: exterior.rigid,
                 exteriorTextures: exteriorTextures,
                 underlayJPEG: underlayJPEG,
-                underlay: exterior.underlay
+                underlay: exterior.underlay,
+                photogrammetry: photogrammetry,
+                photogrammetryTransform: photogrammetryTransform
             )
             exteriorGLB = ExteriorExport.glb(
                 mesh: mesh,
@@ -282,6 +297,14 @@ public enum HomeExport {
             )
             exteriorUSDZ = ExteriorExport.usdz(mesh: mesh, transform: exterior.rigid, textures: exteriorTextures)
             exteriorPLY = PointCloudPLY.encode(mesh.transformed(by: exterior.rigid).pointCloud())
+        } else if let photogrammetry, !photogrammetry.isEmpty {
+            homeGLB = FloorPlanGLB.data(
+                for: drawnLayers,
+                textures: textures,
+                exterior: nil,
+                photogrammetry: photogrammetry,
+                photogrammetryTransform: photogrammetryTransform
+            )
         }
         return ScanPackage(
             slug: slug,

@@ -13,6 +13,8 @@ Two capture paths:
 
 Photos from the library or Files, including drone shots, project onto facade and roof faces. EXIF GPS, altitude, and DJI gimbal pitch are read when present. A top-down aerial photo can sit on the ground under the footprint, scaled and rotated.
 
+A processed drone mesh (GLB, OBJ, PLY) can sit on the same yard view. Alignment uses GPS when the model or orthophoto is georeferenced, otherwise ICP against the LiDAR mesh, with a three-point fallback. The photogrammetry files stay in the home folder and are left out of the share zip and the Home Assistant upload. See [photogrammetry.md](photogrammetry.md).
+
 Alignment stores a yaw, translation, and height on the home. A shared ARKit world map is the first guess when the outdoor walk locked to the indoor map. Otherwise the exterior footprint is fitted to the indoor room outlines, and the plan tools finish the placement.
 
 What stays the same:
