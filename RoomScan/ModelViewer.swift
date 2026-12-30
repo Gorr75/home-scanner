@@ -61,6 +61,10 @@ struct RoomModelView: UIViewRepresentable {
     var exteriorHome: Home? = nil
     var exteriorMesh: SiteMesh? = nil
     var showExterior: Bool = true
+    var photogrammetryMesh: PhotogrammetryMesh? = nil
+    var photogrammetryTransform: SimilarityYaw = .identity
+    var showPhotogrammetry: Bool = true
+    var photogrammetryOpacity: Double = 1
     var yardCameras: [YardCameraPin] = []
     var yardMarkers: [YardDetectionMarker] = []
     var selectedYardCameraID: UUID? = nil
@@ -183,6 +187,13 @@ struct RoomModelView: UIViewRepresentable {
                     mesh: exteriorMesh,
                     store: coordinatorStoreFallback(home),
                     visible: showExterior
+                )
+                PhotogrammetryScene.add(
+                    to: model,
+                    mesh: photogrammetryMesh,
+                    transform: photogrammetryTransform,
+                    visible: showPhotogrammetry,
+                    opacity: photogrammetryOpacity
                 )
                 YardScene.apply(
                     to: model,

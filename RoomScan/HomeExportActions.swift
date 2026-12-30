@@ -11,7 +11,10 @@ enum HomeExportActions {
             media: store.mediaFiles(in: home),
             exteriorMesh: store.exteriorMesh(in: home),
             exteriorTextures: store.appliedExteriorTextures(in: home),
-            underlayJPEG: store.underlayJPEG(in: home)
+            underlayJPEG: store.underlayJPEG(in: home),
+            photogrammetry: store.photogrammetryMesh(in: home),
+            photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
+            includePhotogrammetryInGLB: PhotogrammetryPreference.includeInHAGLB()
         ).map { package in
             package.withPlates(plates(for: package))
         }
@@ -37,7 +40,10 @@ enum HomeExportActions {
             plyFiles: store.plyFiles(in: home),
             exteriorMesh: store.exteriorMesh(in: home),
             exteriorTextures: store.appliedExteriorTextures(in: home),
-            underlayJPEG: store.underlayJPEG(in: home)
+            underlayJPEG: store.underlayJPEG(in: home),
+            photogrammetry: store.photogrammetryMesh(in: home),
+            photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
+            includePhotogrammetryInGLB: PhotogrammetryPreference.includeInHAGLB()
         )
         var name = home.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = "Home" }
@@ -65,7 +71,10 @@ enum HomeExportActions {
             media: store.mediaFiles(in: home),
             exteriorMesh: store.exteriorMesh(in: home),
             exteriorTextures: store.appliedExteriorTextures(in: home),
-            underlayJPEG: store.underlayJPEG(in: home)
+            underlayJPEG: store.underlayJPEG(in: home),
+            photogrammetry: store.photogrammetryMesh(in: home),
+            photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
+            includePhotogrammetryInGLB: PhotogrammetryPreference.includeInHAGLB()
         )
         let package: ScanPackage
         if let roomID {

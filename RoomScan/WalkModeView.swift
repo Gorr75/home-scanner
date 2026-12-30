@@ -114,6 +114,8 @@ struct WalkModeView: View {
                     onPose: { pose = $0 },
                     exteriorHome: home,
                     exteriorMesh: store.exteriorMesh(in: home),
+                    photogrammetryMesh: store.photogrammetryMesh(in: home),
+                    photogrammetryTransform: store.photogrammetrySite(in: home)?.transform.similarity ?? .identity,
                     yardCameras: home.placedYardCameras,
                     yardMarkers: yardMarkers,
                     seasonLook: look,

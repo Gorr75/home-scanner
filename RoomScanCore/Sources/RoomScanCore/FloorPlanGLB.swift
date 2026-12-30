@@ -41,7 +41,9 @@ public enum FloorPlanGLB {
         exteriorTransform: RigidYaw = .identity,
         exteriorTextures: [AppliedExteriorTexture] = [],
         underlayJPEG: Data? = nil,
-        underlay: AerialUnderlay? = nil
+        underlay: AerialUnderlay? = nil,
+        photogrammetry: PhotogrammetryMesh? = nil,
+        photogrammetryTransform: SimilarityYaw = .identity
     ) -> Data {
         let assembled = ModelAssembly.buckets(for: layers)
         var primitives: [GLBPrimitive] = assembled.floors.map { GLBPrimitive(mesh: $0.mesh, shade: $0.shade) }
@@ -51,6 +53,17 @@ public enum FloorPlanGLB {
         primitives.append(contentsOf: assembled.furniture.map {
             GLBPrimitive(mesh: $0.mesh, shade: $0.shade, name: $0.name)
         })
+        if let photogrammetry, !photogrammetry.isEmpty {
+            let baked = photogrammetry.applying(photogrammetryTransform).display(maxTriangles: 40_000)
+            for submesh in baked.submeshes where submesh.indices.count >= 3 {
+                primitives.append(GLBPrimitive(
+                    mesh: PhotogrammetryExport.triangleMeshPublic(submesh),
+                    color: [0.72, 0.7, 0.64, 1.0],
+                    roughness: 0.92,
+                    name: "photogrammetry"
+                ))
+            }
+        }
         if let exterior, !exterior.isEmpty {
             let classified = SiteMeshSurveyor.classified(exterior).transformed(by: exteriorTransform)
             primitives.append(GLBPrimitive(
